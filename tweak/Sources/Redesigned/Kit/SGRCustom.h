@@ -1,0 +1,15 @@
+#import <Foundation/Foundation.h>
+
+#define SGRKeyTransition @"spotifyglass.redesign.custom.Transition"
+#define SGRKeyNumbers @"spotifyglass.redesign.custom.Numbers"
+#define SGRKeySaved @"spotifyglass.redesign.custom.Saved"
+#define SGRKeyLiked @"spotifyglass.redesign.custom.Liked"
+#define SGRKeyConcerts @"spotifyglass.redesign.custom.Concerts"
+#define SGRKeyRoundPlay @"spotifyglass.redesign.custom.RoundPlay"
+#define SGRKeyMiniWidth @"spotifyglass.redesign.custom.MiniWidth"
+#define SGRKeyLines @"spotifyglass.redesign.custom.Lines"
+#define SGRKeyCircleArt @"spotifyglass.redesign.custom.CircleArt"
+#define SGRKeySharpArt @"spotifyglass.redesign.custom.SharpArt"
+#define SGRKeyAddSongs @"spotifyglass.redesign.custom.AddSongs"
+#define SGRKeyListeners @"spotifyglass.redesign.custom.Listeners"
+#define SGRKeySquareMini @"spotifyglass.redesign.custom.SquareMini"

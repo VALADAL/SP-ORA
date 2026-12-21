@@ -55,7 +55,7 @@ static CGColorRef copyBlack(CGColorRef color) {
 %end
 
 %ctor {
-    if (SGNativeUI() && SGFlag(SGKeyAmoled, NO)) {
+    if (SGNativeUI() && SGFlag(SGKeyAmoled, NO) && !SGFlag(SGKeyLight, NO)) {
         %init;
     }
 }

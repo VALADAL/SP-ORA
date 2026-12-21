@@ -340,8 +340,10 @@ static BOOL setText(UILabel *label, NSString *text) {
         CGFloat limit = MAX(0, size.width - groupWidth);
         if (_albumControls.contentOffset.x > limit) _albumControls.contentOffset = CGPointMake(limit, 0);
     } else {
-        CGFloat playWidth = MAX(kPlayWidth, [_play sgr_width]);
-        CGRect play = CGRectMake(round((width - playWidth) / 2), y, playWidth, side);
+        _play.iconOnly = self.roundPlay;
+        CGFloat playWidth = self.roundPlay ? round(side * 1.4) : MAX(kPlayWidth, [_play sgr_width]);
+        CGFloat playHeight = self.roundPlay ? playWidth : side;
+        CGRect play = CGRectMake(round((width - playWidth) / 2), y - round((playHeight - side) / 2), playWidth, playHeight);
         _play.frame = play;
         _shuffle.frame = CGRectMake(CGRectGetMinX(play) - kRowSpacing - side, y, side, side);
         _trailing.frame = CGRectMake(CGRectGetMaxX(play) + kRowSpacing, y, side, side);

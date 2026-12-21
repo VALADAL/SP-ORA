@@ -1,4 +1,5 @@
 #import "Core/SGCore.h"
+#import "Redesigned/Kit/SGRCustom.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Redesigned/Kit/SGRHeaderInfo.h"
 #import "Shared/AnimatedArtwork/AnimatedArtwork.h"
@@ -235,6 +236,7 @@ static void applyHeader(UIView *header) {
             UIView *more = SGRFindByIdentifier(weakHeader, @"Components.UI.ContextMenuButton*", &kMoreKey);
             return SGRArtistFollowing(weakPage, more.accessibilityIdentifier, on, ^{ [weakInfo trailingStateChanged]; });
         };
+        info.roundPlay = SGEnabled(SGRKeyRoundPlay);
         info.trailingOffSymbol = @"person.badge.plus";
         info.trailingOnSymbol = @"person.fill.checkmark";
         objc_setAssociatedObject(container, &kInfoKey, info, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -245,11 +247,11 @@ static void applyHeader(UIView *header) {
     UIView *title = SGRFindByIdentifier(header, @"Encore.AdaptiveTitle", &kTitleKey);
     UIView *listeners = SGRFindByIdentifier(header, @"Components.Header.UI.Metadata", &kMetaKey);
     NSString *name = firstText(title) ?: firstText(bar), *listening = firstText(listeners);
-    [info showTitle:name creator:nil length:listening about:nil];
+    [info showTitle:name creator:nil length:SGHidden(SGRKeyListeners) ? nil : listening about:nil];
     showLogo(info, name);
 
     __weak UIView *concertsHeader = header;
-    SGRArtistConcerts(info, page, name, ^{
+    if (SGEnabled(SGRKeyConcerts)) SGRArtistConcerts(info, page, name, ^{
         if (concertsHeader) applyHeader(concertsHeader);
     });
 

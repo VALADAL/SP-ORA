@@ -63,6 +63,10 @@ static void backWithGlass(UIView *snapshot, UIView *source, NSString *what) {
 }
 
 %hook SPTBarOverlayPresentationTransition
+- (void)animateTransition:(id)context {
+    %orig;
+    hideFlyingCoverIn(context);
+}
 - (void)setBarSnapshotView:(UIView *)view {
     backWithGlass(view, [self bottomBarView], @"bar");
     %orig;
@@ -72,6 +76,29 @@ static void backWithGlass(UIView *snapshot, UIView *source, NSString *what) {
     %orig;
 }
 %end
+
+// The player already shows the cover full bleed, so the square copy that flies up from the mini player
+// only doubles it. Looks at the transition's stand-ins, never inside the two screens themselves.
+static void hideFlyingCover(UIView *view, NSArray *screens) {
+    for (UIView *sub in view.subviews) {
+        if ([screens containsObject:sub]) continue;
+        if ([sub isKindOfClass:UIImageView.class]) {
+            CGSize size = sub.bounds.size;
+            if (size.width >= 24 && fabs(size.width - size.height) < 2) sub.hidden = YES;
+            continue;
+        }
+        hideFlyingCover(sub, screens);
+    }
+}
+
+static void hideFlyingCoverIn(id<UIViewControllerContextTransitioning> context) {
+    NSMutableArray *screens = [NSMutableArray array];
+    for (NSString *key in @[UITransitionContextFromViewKey, UITransitionContextToViewKey]) {
+        UIView *screen = [context viewForKey:key];
+        if (screen) [screens addObject:screen];
+    }
+    hideFlyingCover(context.containerView, screens);
+}
 
 static id ivarNamed(id object, const char *name) {
     Ivar ivar = class_getInstanceVariable(object_getClass(object), name);
@@ -86,6 +113,7 @@ static id ivarNamed(id object, const char *name) {
                                   [ivarNamed(self, "npbSnapshotView") class], [ivarNamed(self, "tabBarSnapshotView") class]); });
     backWithGlass(ivarNamed(self, "npbSnapshotView"), ivarNamed(self, "npbView"), @"bar");
     backWithGlass(ivarNamed(self, "tabBarSnapshotView"), ivarNamed(self, "tabBarView"), @"tab bar");
+    hideFlyingCoverIn(context);
 }
 %end
 

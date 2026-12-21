@@ -17,6 +17,8 @@ extern const CGFloat SGRHeaderInfoTitleRise;  // 56, of the content over the pic
 @property (nonatomic, copy) NSString *trailingOffSymbol;
 @property (nonatomic, copy) NSString *trailingOnSymbol;
 - (void)trailingStateChanged;
+// A round Play with no word, for the artist page.
+@property (nonatomic) BOOL roundPlay;
 - (void)showShuffle:(UIView *)shuffle play:(UIView *)play trailing:(UIView *)trailing
    trailingFallback:(UIImage *)trailingFallback playColor:(UIColor *)playColor;
 // Album and playlist action row: shuffle, download and add share a scrollable group beside Play.

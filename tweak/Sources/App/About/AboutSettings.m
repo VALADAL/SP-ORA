@@ -109,6 +109,12 @@ UIViewController *SGAboutPage(void) {
             withSymbol(SGActionRow(@"Import settings", nil, ^{ SGImportSettings(); }), @"square.and.arrow.down"),
         ]),
         SGSection(nil, @[clear, reset]),
+        SGSection(nil, @[
+            withSymbol(SGPageRow(@"About this fork", ^UIViewController *{
+                return [[SGModPage alloc] initWithTitle:@"About this fork" intro:nil sections:@[]
+                    footer:@"SP-ORA is a modified version of taurus, by natasha, arnaupq and samj.\nContributor: @Pulse-Ice (EeveeImmersive)\nBug fixes: @darkit\nBased on chroma.pw by darkk. Licensed under GPL-3.0."];
+            }), @"info.circle"),
+        ]),
     ]];
     return [[SGModPage alloc] initWithTitle:@"Mod" intro:nil sections:sections footer:nil];
 }

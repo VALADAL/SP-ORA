@@ -1,4 +1,5 @@
 #import "Core/SGCore.h"
+#import "Redesigned/Kit/SGRCustom.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Playlist.h"
 
@@ -35,7 +36,38 @@ static void applyHairline(UIView *row, CGFloat leading) {
     [CATransaction commit];
 }
 
+// The mix editor's "Transition" pill between tracks.
+static UIView *transitionPill(UIView *cell) {
+    __block UIView *pill = nil;
+    if (!SGEnabled(SGRKeyTransition)) return nil;
+    SGForEachView(cell, ^(UIView *v) {
+        if (pill || ![v isKindOfClass:UILabel.class]) return;
+        NSString *text = ((UILabel *)v).text;
+        if (![@[@"Transition", @"Transición"] containsObject:text ?: @""]) return;
+        pill = v;
+        // Up to the capsule around the word, never as far as the row.
+        while (pill.superview && pill.superview != cell && pill.superview.bounds.size.height <= 52 &&
+               pill.superview.bounds.size.width < cell.bounds.size.width * 0.6) pill = pill.superview;
+    });
+    return pill;
+}
+
+static CGFloat thumbRadius(UIView *art) {
+    if (SGHidden(SGRKeyCircleArt)) return art.bounds.size.width / 2;
+    return SGHidden(SGRKeySharpArt) ? 0 : SGRRadiusThumb;
+}
+
+static BOOL isAddSongs(UIView *cell) {
+    __block BOOL found = NO;
+    if (!SGHidden(SGRKeyAddSongs)) return NO;
+    SGForEachView(cell, ^(UIView *v) {
+        if ([v isKindOfClass:UILabel.class] && [@[@"Add songs", @"Añadir canciones", @"Agregar canciones"] containsObject:((UILabel *)v).text ?: @""]) found = YES;
+    });
+    return found;
+}
+
 static void applyRow(UIView *cell) {
+    transitionPill(cell).hidden = YES;
     clearSurface(cell);
     UIView *row = identified(cell, @"Encore.ListRow", &kRowKey);
     if (!row) return;
@@ -47,8 +79,8 @@ static void applyRow(UIView *cell) {
     CGFloat leading = SGRSideMargin + 48 + kHairlineGap;
     UIView *art = identified(row, @"Encore.ImageView", &kArtKey);
     if (art) {
-        if (art.layer.cornerRadius != SGRRadiusThumb) {
-            art.layer.cornerRadius = SGRRadiusThumb;
+        if (art.layer.cornerRadius != thumbRadius(art)) {
+            art.layer.cornerRadius = thumbRadius(art);
             art.layer.cornerCurve = kCACornerCurveContinuous;
             art.clipsToBounds = YES;
         }
@@ -63,7 +95,7 @@ static void applyRow(UIView *cell) {
         if (![label.textColor isEqual:SGRSecondary()]) label.textColor = SGRSecondary();
     });
 
-    applyHairline(row, leading);
+    if (SGEnabled(SGRKeyLines)) applyHairline(row, leading);
 }
 
 %hook _TtC35ListUXPlatform_FreeTierPlaylistImpl25ElementCollectionViewCell
@@ -78,7 +110,26 @@ static void applyRow(UIView *cell) {
 
 - (UICollectionViewLayoutAttributes *)preferredLayoutAttributesFittingAttributes:(UICollectionViewLayoutAttributes *)attributes {
     UICollectionViewLayoutAttributes *result = %orig;
-    if (!SGRFindByIdentifier((UIView *)self, SGRPlaylistCurationIdentifier, &kToolbarKey)) return result;
+    UIView *cell = (UIView *)self;
+    BOOL adds = SGRPlaylistHeaderOf(cell) && isAddSongs(cell);
+    ((UICollectionViewCell *)self).contentView.hidden = adds;
+    if (adds) {
+        result.size = CGSizeMake(result.size.width, 0);
+        return result;
+    }
+    if (!SGRFindByIdentifier(cell, SGRPlaylistCurationIdentifier, &kToolbarKey)) {
+        UIView *pill = SGRPlaylistHeaderOf(cell) ? transitionPill(cell) : nil;
+        if (!pill) return result;
+        pill.hidden = YES;
+        UIView *row = identified(cell, @"Encore.ListRow", &kRowKey);
+        CGRect rowFrame = row ? [cell convertRect:row.bounds fromView:row] : CGRectZero;
+        CGRect pillFrame = [cell convertRect:pill.bounds fromView:pill];
+        // A pill inside the row only goes invisible; below the row, or alone, its space goes too.
+        if (!row) result.size = CGSizeMake(result.size.width, 0);
+        else if (CGRectGetMinY(pillFrame) >= CGRectGetMaxY(rowFrame)) result.size = CGSizeMake(result.size.width, CGRectGetMaxY(rowFrame));
+        cell.clipsToBounds = YES;
+        return result;
+    }
     result.size = CGSizeMake(result.size.width, 0);
     ((UIView *)self).clipsToBounds = YES;
     static dispatch_once_t once;

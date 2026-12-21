@@ -76,6 +76,12 @@ static NSString *wordIn(UIView *button) {
     } else {
         SGRGlassCapsuleInside(self, &kCapsuleGlassKey, bounds.size, YES);
     }
+    _title.hidden = self.iconOnly;
+    if (self.iconOnly) {
+        _glyph.contentMode = UIViewContentModeScaleAspectFit;
+        _glyph.frame = CGRectInset(bounds, bounds.size.width * 0.32, bounds.size.height * 0.32);
+        return;
+    }
     // Given more room than the word asks for, the glyph and the word stay together in the middle.
     CGFloat lead = kCapsuleLead + MAX(0, round((bounds.size.width - [self sgr_width]) / 2));
     _glyph.frame = CGRectMake(lead, round((bounds.size.height - kGlyphSide) / 2), kGlyphSide, kGlyphSide);

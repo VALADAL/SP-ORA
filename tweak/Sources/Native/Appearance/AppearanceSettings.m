@@ -22,6 +22,7 @@ static void chooseAccent(void) {
 // The native look's rows of the Appearance card (App/Pages.m).
 NSArray<SGModRow *> *SGNativeAppearanceRows(void) {
     return @[
+        SGWithSymbol(SGOptionRow(@"White theme (beta)", nil, SGKeyLight), @"sun.max"),
         SGWithSymbol(SGOptionRow(@"AMOLED background", nil, SGKeyAmoled), @"moon"),
         SGWithSymbol(SGStatActionRow(@"Accent colour", nil, ^NSString *{ return SGAccentLabel(); }, ^{ chooseAccent(); }), @"paintpalette"),
     ];

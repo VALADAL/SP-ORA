@@ -1,4 +1,5 @@
 #import "Core/SGCore.h"
+#import "Redesigned/Kit/SGRCustom.h"
 #import "Redesigned/Kit/SGRRepaint.h"
 #import "Redesigned/Kit/SGRTokens.h"
 #import "Redesigned/Kit/SGRBridges.h"
@@ -577,10 +578,23 @@ static void applyDock(BOOL animated) {
                      animations:apply completion:nil];
 }
 
+// Spotify's card is wider than the tab bar's glass, which stands this far in from each edge. The expanded
+// card is scaled to the same width; docked in the tab bar's row it keeps its own size.
+static const CGFloat kTabBarSide = 19;
+
+static void matchTabBarWidth(void) {
+    UIView *view = sg_container.viewIfLoaded;
+    CGFloat width = sg_cardGlass.bounds.size.width;
+    if (!view || width <= 0) return;
+    CGFloat scale = sg_docked || !SGEnabled(SGRKeyMiniWidth) ? 1 : MIN(1, (view.bounds.size.width - 2 * kTabBarSide) / width);
+    view.layer.sublayerTransform = CATransform3DMakeScale(scale, scale, 1);
+}
+
 void SGRDockNowPlayingCard(BOOL docked, CGRect row, UIView *host, BOOL animated) {
     sg_docked = docked;
     if (docked) sg_dockRow = row;
     if (host) sg_dockHost = host;
+    matchTabBarWidth();
     applyDock(animated && !UIAccessibilityIsReduceMotionEnabled());
 }
 
@@ -601,7 +615,7 @@ static void styleNowPlayingBar(UIViewController *container) {
     frame.size.height = MIN(frame.size.height, 80);
     if (frame.size.height < 30 || frame.size.width < 100) return;
 
-    CGFloat radius = MIN(kCardRadius, frame.size.height / 2);
+    CGFloat radius = MIN(SGHidden(SGRKeySquareMini) ? 14 : kCardRadius, frame.size.height / 2);
     if (card) {
         roundView(card, radius);
     }
@@ -612,6 +626,7 @@ static void styleNowPlayingBar(UIViewController *container) {
     sg_cardGlass = glass;
     glass.frame = frame;
     SGShapeGlass(glass, radius, NO);
+    matchTabBarWidth();
     // A new track can change the card's size and brings its cover; the pill follows them.
     if (sg_docked) applyDock(NO);
     else refreshMini();

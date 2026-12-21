@@ -1,4 +1,5 @@
 #import "Core/SGCore.h"
+#import "Redesigned/Kit/SGRCustom.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Artist.h"
 
@@ -9,6 +10,7 @@ typedef NS_ENUM(NSInteger, SGRArtistCell) {
     SGRArtistCellSpacer,
     SGRArtistCellHeading,
     SGRArtistCellVideos,
+    SGRArtistCellLiked,
 };
 
 static SGRArtistCell kindOf(UIView *content, CGFloat height) {
@@ -27,6 +29,34 @@ static SGRArtistCell kindOf(UIView *content, CGFloat height) {
         if (empty) kind = SGRArtistCellSpacer;
     }
     return kind;
+}
+
+static BOOL isLiked(UIView *content) {
+    __block BOOL liked = NO;
+    SGForEachView(content, ^(UIView *v) {
+        if (![v isKindOfClass:UILabel.class]) return;
+        NSString *text = ((UILabel *)v).text;
+        if ([@[@"You liked", @"Te gustó", @"Te gustaron"] containsObject:text ?: @""]) liked = YES;
+    });
+    return liked;
+}
+
+// A track row as the Music app draws it: no position number and no saved mark (both stay in the ⋯ menu).
+static void cleanTrack(UIView *row) {
+    SGForEachView(row, ^(UIView *v) {
+        CGRect frame = [row convertRect:v.bounds fromView:v];
+        if ([v isKindOfClass:UILabel.class]) {
+            NSString *text = ((UILabel *)v).text;
+            BOOL number = text.length && text.length <= 2 &&
+                [text rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location == NSNotFound;
+            if (number && SGEnabled(SGRKeyNumbers) && CGRectGetMidX(frame) < 40) v.hidden = YES;
+        } else if (SGEnabled(SGRKeySaved) && [v isKindOfClass:UIControl.class] && frame.size.width <= 52 &&
+                   CGRectGetMidX(frame) > row.bounds.size.width - 110 &&
+                   ![v.accessibilityIdentifier hasPrefix:@"Components.UI.ContextMenuButton"] &&
+                   CGRectGetMaxX(frame) < row.bounds.size.width - 40) {
+            v.hidden = YES;
+        }
+    });
 }
 
 static NSMutableDictionary<NSIndexPath *, NSNumber *> *kindsOf(UICollectionView *list) {
@@ -140,9 +170,10 @@ static void logOnce(NSString *what) {
     NSIndexPath *path = attributes.indexPath;
     UIView *content = cell.contentView.subviews.firstObject ?: cell.contentView;
     SGRArtistCell kind = kindOf(content, result.size.height);
+    if (kind == SGRArtistCellOther && SGEnabled(SGRKeyLiked) && isLiked(content)) kind = SGRArtistCellLiked;
     kindsOf(list)[path] = @(kind);
 
-    BOOL drop = kind == SGRArtistCellVideos || [droppedOf(list) containsObject:path];
+    BOOL drop = kind == SGRArtistCellVideos || kind == SGRArtistCellLiked || [droppedOf(list) containsObject:path];
     if (kind == SGRArtistCellVideos) {
         [droppedOf(list) addObject:path];
         dropHeadingOf(list, path);
@@ -153,7 +184,7 @@ static void logOnce(NSString *what) {
     }
     settle(cell, MAX(1, result.size.height));
     result.size = CGSizeMake(result.size.width, 0);
-    logOnce(@"the videos dropped from the Music list");
+    logOnce(@"a section dropped from the Music list");
     return result;
 }
 
@@ -167,6 +198,8 @@ static void logOnce(NSString *what) {
     UIView *page = list && ![listOf(list) isKindOfClass:UICollectionView.class] ? SGRArtistPageOf(cell) : nil;
     if (page) {
         SGRClearCellPaint(cell);
+        UIView *song = SGRFindByIdentifier(cell, @"Components.UI.RetrievalRowElementUI*", &kTrackKey);
+        if (song) cleanTrack(song);
         if (SGRRevealWaitsFor(page, SGRRevealList)) {
             UIView *track = SGRFindByIdentifier(cell, @"Components.UI.RetrievalRowElementUI*", &kTrackKey);
             if (track && SGRRevealShowsText(track)) SGRRevealMark(page, SGRRevealList);

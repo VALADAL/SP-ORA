@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 
 #define SGKeyAmoled @"spotifyglass.amoled"
+#define SGKeyLight @"spotifyglass.light"
 #define SGKeyAccent @"spotifyglass.accent"   // 0xRRGGBB; unset or negative keeps Spotify's own green
 
 UIColor *SGAccentColor(void);   // nil while Spotify's own green is kept

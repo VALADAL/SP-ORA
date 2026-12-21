@@ -2,6 +2,7 @@
 #import "Settings/SGModPage.h"
 #import "Settings/SGPageStyle.h"
 #import "SGRAccent.h"
+#import "SGRCustom.h"
 #import "Redesigned/Home/Home.h"
 #import "Redesigned/Navbar/Navbar.h"
 
@@ -29,7 +30,25 @@ NSArray<SGModRow *> *SGRAppearanceRows(void) {
     SGModRow *gradient = SGSwitchRow(@"Bottom navbar gradient", @"Show the black fade behind the bottom of the glass tab bar",
                                      SGRKeyNavbarBottomGradient);
     gradient.changed = ^(BOOL on) { SGRSetTabBarGradientVisible(on); };
+    SGModRow *custom = SGPageRow(@"Customize", ^UIViewController *{
+        return [[SGModPage alloc] initWithTitle:@"Customize" intro:SGRestartNote sections:@[SGSection(nil, @[
+            SGSwitchRow(@"Hide Transition pills", nil, SGRKeyTransition),
+            SGSwitchRow(@"Hide track numbers on artists", nil, SGRKeyNumbers),
+            SGSwitchRow(@"Hide saved checkmarks on artists", nil, SGRKeySaved),
+            SGSwitchRow(@"Hide “You liked” on artists", nil, SGRKeyLiked),
+            SGSwitchRow(@"Concerts card", nil, SGRKeyConcerts),
+            SGSwitchRow(@"Round Play on artists", nil, SGRKeyRoundPlay),
+            SGSwitchRow(@"Mini player as wide as the tab bar", nil, SGRKeyMiniWidth),
+            SGSwitchRow(@"Lines between songs", nil, SGRKeyLines),
+            SGOptionRow(@"Circular song artwork", nil, SGRKeyCircleArt),
+            SGOptionRow(@"Square song artwork", nil, SGRKeySharpArt),
+            SGOptionRow(@"Hide “Add songs”", nil, SGRKeyAddSongs),
+            SGOptionRow(@"Hide monthly listeners", nil, SGRKeyListeners),
+            SGOptionRow(@"Squarer mini player", nil, SGRKeySquareMini),
+        ])] footer:nil];
+    });
     return @[
+        SGWithSymbol(custom, @"slider.horizontal.3"),
         profile,
         gradient,
         SGWithSymbol(SGStatActionRow(@"Accent colour", nil, ^NSString *{ return SGRAccentLabel(); }, ^{ chooseAccent(); }), @"paintpalette"),

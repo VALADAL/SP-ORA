@@ -6,6 +6,8 @@
 @property (nonatomic, copy) UIColor *fillColor;
 // The glyph's and the word's colour; nil is the accent.
 @property (nonatomic, copy) UIColor *contentColor;
+// A circle with the glyph alone.
+@property (nonatomic) BOOL iconOnly;
 - (void)feedFrom:(UIView *)source;
 - (CGFloat)sgr_width;
 @end
