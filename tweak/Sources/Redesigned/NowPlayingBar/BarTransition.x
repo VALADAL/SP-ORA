@@ -61,7 +61,7 @@ static void backWithGlass(UIView *snapshot, UIView *source, NSString *what) {
     static NSUInteger logged;
     if (logged++ < 4) SGLog(@"player transition: %@ stand-in got %lu glass panes", what, (unsigned long)panes.count);
 }
-
+static void hideFlyingCoverIn(id<UIViewControllerContextTransitioning> context);
 %hook SPTBarOverlayPresentationTransition
 - (void)animateTransition:(id)context {
     %orig;
