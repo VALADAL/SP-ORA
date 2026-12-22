@@ -3,6 +3,7 @@
 #import "Settings/SGPageStyle.h"
 #import "SGRAccent.h"
 #import "SGRCustom.h"
+#import "SGRLight.h"
 #import "Redesigned/Home/Home.h"
 #import "Redesigned/Navbar/Navbar.h"
 
@@ -50,6 +51,7 @@ NSArray<SGModRow *> *SGRAppearanceRows(void) {
         ])] footer:nil];
     });
     return @[
+        SGWithSymbol(SGSwitchRow(@"Diseño nuevo", @"Home y mini player propios. Reinicia la app", SGRKeyOwnDesign), @"sparkles"),
         SGWithSymbol(custom, @"slider.horizontal.3"),
         profile,
         gradient,

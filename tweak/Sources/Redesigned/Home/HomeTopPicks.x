@@ -15,12 +15,13 @@
 #import "Redesigned/Kit/SGRKit.h"
 #import "Redesigned/Kit/SGRBridges.h"
 #import "Home.h"
+#import "HomeShelf.h"
 #import "Redesigned/Kit/SGRLight.h"
 
-static const CGFloat kScale = 1.15, kSmallest = 120, kHeading = 40;
+static const CGFloat kScale = 1.25, kSmallest = 120, kHeading = 40;
 static const NSInteger kGradientDefault = 0, kGradientCustom = 1, kGradientSong = 2;
-// Room added under a large card's text, so a long title or an author's name stays inside the glass card.
-static const CGFloat kTextRoom = 24;
+// Spotify's card is its square picture over this much text.
+static const CGFloat kTextHeight = 46;
 static NSNotificationName const kGradientSettingsDidChange = @"spotifyglass.redesign.home.gradientSettingsDidChange";
 static char kAuraKey, kAuraShownKey, kAuraImageKey, kAuraTriesKey;
 static char kLargeKey, kNaturalKey, kWrappedKey, kWidthKey, kAskedKey;
@@ -32,6 +33,11 @@ static _Thread_local BOOL sg_enlarging;
 // The narrowest size kSmallest or more wide the running provider made, at Spotify's width: its cards.
 static _Thread_local CGFloat sg_cardWidth;
 static NSInteger sg_topIndex = NSIntegerMax;
+// The hybrid Home: how each of the first three shelves is drawn (Home.h), by its place among the shelves.
+static _Thread_local NSInteger sg_style;
+static NSMutableIndexSet *sg_shelves;
+static char kStyleKey, kListHeightKey;
+static const CGFloat kRowHeight = 60, kRows = 4;
 // Where the shortcuts and the top shelf are in the page, to put the shelf first.
 static NSIndexPath *sg_shortcutsPath, *sg_topPath;
 static NSIndexPath *sg_headingPath;
@@ -46,18 +52,49 @@ static void stripBase(UIView *cell, NSUInteger depth);
 @implementation SGRLayoutBox
 @end
 
+// Quick picks: the same cells, four to a column, the next column peeking in from the side.
+static NSCollectionLayoutSection *rows(NSCollectionLayoutSection *made, id<NSCollectionLayoutEnvironment> environment,
+                                       UICollectionViewCompositionalLayout *layout) {
+    if (!made) return made;
+    CGFloat width = MAX(240, environment.container.contentSize.width - 70);
+    NSCollectionLayoutSize *row = [NSCollectionLayoutSize sizeWithWidthDimension:[NSCollectionLayoutDimension absoluteDimension:width]
+                                                                 heightDimension:[NSCollectionLayoutDimension absoluteDimension:kRowHeight]];
+    NSCollectionLayoutSize *column = [NSCollectionLayoutSize sizeWithWidthDimension:[NSCollectionLayoutDimension absoluteDimension:width]
+                                                                    heightDimension:[NSCollectionLayoutDimension absoluteDimension:kRowHeight * kRows]];
+    NSCollectionLayoutGroup *group = [NSCollectionLayoutGroup verticalGroupWithLayoutSize:column
+        subitem:[NSCollectionLayoutItem itemWithLayoutSize:row] count:(NSInteger)kRows];
+    NSCollectionLayoutSection *section = [NSCollectionLayoutSection sectionWithGroup:group];
+    section.interGroupSpacing = 16;
+    section.contentInsets = made.contentInsets;
+    section.boundarySupplementaryItems = made.boundarySupplementaryItems;
+    section.orthogonalScrollingBehavior = made.orthogonalScrollingBehavior;
+    if (layout.configuration.scrollDirection != UICollectionViewScrollDirectionHorizontal
+        && section.orthogonalScrollingBehavior == UICollectionLayoutSectionOrthogonalScrollingBehaviorNone)
+        section.orthogonalScrollingBehavior = UICollectionLayoutSectionOrthogonalScrollingBehaviorContinuous;
+    CGFloat height = kRowHeight * kRows + made.contentInsets.top + made.contentInsets.bottom;
+    for (NSCollectionLayoutBoundarySupplementaryItem *item in made.boundarySupplementaryItems)
+        height += item.layoutSize.heightDimension.dimension;
+    objc_setAssociatedObject(layout, &kListHeightKey, @(height), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return section;
+}
+
 static UICollectionViewCompositionalLayoutSectionProvider wrapped(UICollectionViewCompositionalLayoutSectionProvider provider, SGRLayoutBox *box) {
     return ^NSCollectionLayoutSection *(NSInteger section, id<NSCollectionLayoutEnvironment> environment) {
         UICollectionViewCompositionalLayout *layout = box.layout;
         if (!layout || !objc_getAssociatedObject(layout, &kLargeKey)) return provider(section, environment);
+        NSInteger style = [objc_getAssociatedObject(layout, &kStyleKey) integerValue];
+        if (style == SGRShelfRows) return rows(provider(section, environment), environment, layout);
         BOOL was = sg_enlarging;
         CGFloat wasWidth = sg_cardWidth;
+        NSInteger wasStyle = sg_style;
         sg_enlarging = YES;
         sg_cardWidth = 0;
+        sg_style = style;
         NSCollectionLayoutSection *made = provider(section, environment);
-        if (layout && sg_cardWidth > 0) objc_setAssociatedObject(layout, &kWidthKey, @(sg_cardWidth), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (sg_cardWidth > 0) objc_setAssociatedObject(layout, &kWidthKey, @(sg_cardWidth), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         sg_enlarging = was;
         sg_cardWidth = wasWidth;
+        sg_style = wasStyle;
         return made;
     };
 }
@@ -82,29 +119,39 @@ static UICollectionViewCompositionalLayout *boxed(UICollectionViewCompositionalL
 }
 %end
 
-// How much a card of Spotify's `width` grows: its picture is as wide as it is, so it grows as much in height.
-static CGFloat growth(CGFloat width) {
-    return round(width * kScale) - width + kTextRoom;
+// A card's drawn width and height, from Spotify's: a 9:16 poster, or a large square mix.
+static CGSize drawnCard(CGFloat width, NSInteger style) {
+    if (style == SGRShelfPosters) {
+        CGFloat wide = round(width * kScale);
+        return CGSizeMake(wide, round(wide * 16.0 / 9.0));
+    }
+    CGFloat wide = round(width * 1.4);
+    return CGSizeMake(wide, wide + kTextHeight + 12);
+}
+
+static CGFloat growth(CGFloat width, NSInteger style) {
+    return drawnCard(width, style).height - width - kTextHeight;
 }
 
 %hook NSCollectionLayoutSize
 + (instancetype)sizeWithWidthDimension:(NSCollectionLayoutDimension *)width heightDimension:(NSCollectionLayoutDimension *)height {
-    if (!sg_enlarging || !width.isAbsolute || width.dimension < kSmallest) return %orig;
+    if (!sg_enlarging || sg_style == SGRShelfPlain || !width.isAbsolute || width.dimension < kSmallest) return %orig;
     // The cards come first, then the row that holds them all (1634 by 195 on the phone): the row is as many cards
     // wide, so it widens by kScale too, but grows in height only as much as a card does.
     sg_cardWidth = sg_cardWidth > 0 ? MIN(sg_cardWidth, width.dimension) : width.dimension;
     if (!sg_enlarging || !(height.isAbsolute || height.isEstimated)) return %orig;
-    CGFloat grow = growth(sg_cardWidth);
-    NSCollectionLayoutDimension *wider = [NSCollectionLayoutDimension absoluteDimension:round(width.dimension * kScale)];
-    NSCollectionLayoutDimension *taller = height.isAbsolute ? [NSCollectionLayoutDimension absoluteDimension:height.dimension + grow]
-                                                            : [NSCollectionLayoutDimension estimatedDimension:height.dimension + grow];
+    CGSize drawn = drawnCard(sg_cardWidth, sg_style);
+    CGFloat tall = drawn.height;
+    NSCollectionLayoutDimension *wider = [NSCollectionLayoutDimension absoluteDimension:round(width.dimension * drawn.width / sg_cardWidth)];
+    NSCollectionLayoutDimension *taller = height.isAbsolute ? [NSCollectionLayoutDimension absoluteDimension:tall]
+                                                            : [NSCollectionLayoutDimension estimatedDimension:tall];
     return %orig(wider, taller);
 }
 %end
 
 
-// The shortcuts stay first, under the title, as Spotify orders the page.
-static const BOOL kShelfFirst = NO;
+// Quick picks first, then the mixes and the posters, and the shortcuts under those.
+static const BOOL kShelfFirst = YES;
 
 // The page's layout, with the top shelf (and the heading just above it) laid out before the shortcuts: the two
 // blocks trade places, so the page is as tall as it was. Only frames change; the cells are Spotify's.
@@ -126,45 +173,38 @@ static NSDictionary<NSIndexPath *, NSValue *> *swappedFrames(UICollectionViewLay
     UICollectionView *list = layout.collectionView;
     if (!list || !sg_shortcutsPath || !sg_topPath || [sg_shortcutsPath compare:sg_topPath] != NSOrderedAscending) return nil;
     if (sg_pageLayout != layout) return nil;
-    NSArray<NSIndexPath *> *paths = pathsBetween(list, sg_shortcutsPath, sg_topPath);
-    if (paths.count < 2) return nil;
+    NSArray<NSIndexPath *> *upToTop = pathsBetween(list, sg_shortcutsPath, sg_topPath);
+    if (upToTop.count < 2) return nil;
     sg_reordering = YES;
+    // A short cell right before the top shelf is its heading; the two shelves after it then have one each too.
+    BOOL headed = upToTop.count > 2
+        && [layout layoutAttributesForItemAtIndexPath:upToTop[upToTop.count - 2]].frame.size.height < 80;
+    NSUInteger wanted = upToTop.count + (headed ? 4 : 2);
     NSMutableArray<UICollectionViewLayoutAttributes *> *items = [NSMutableArray array];
-    for (NSIndexPath *path in paths) {
-        UICollectionViewLayoutAttributes *a = [layout layoutAttributesForItemAtIndexPath:path];
-        if (!a) { sg_reordering = NO; return nil; }
-        [items addObject:a];
+    for (NSInteger sec = sg_shortcutsPath.section; sec < list.numberOfSections && items.count < wanted; sec++) {
+        for (NSInteger item = sec == sg_shortcutsPath.section ? sg_shortcutsPath.item : 0;
+             item < [list numberOfItemsInSection:sec] && items.count < wanted; item++) {
+            UICollectionViewLayoutAttributes *a = [layout layoutAttributesForItemAtIndexPath:[NSIndexPath indexPathForItem:item inSection:sec]];
+            if (!a) { sg_reordering = NO; return nil; }
+            [items addObject:a];
+        }
     }
     sg_reordering = NO;
-    UICollectionViewLayoutAttributes *shortcuts = items.firstObject, *top = items.lastObject;
+    NSUInteger first = upToTop.count - (headed ? 2 : 1);
+    if (items.count < upToTop.count || first == 0) return nil;
     NSMutableArray<UICollectionViewLayoutAttributes *> *order = [NSMutableArray array];
-    NSMutableArray<UICollectionViewLayoutAttributes *> *rest = [NSMutableArray array];
-    UICollectionViewLayoutAttributes *heading = nil;
-    for (NSUInteger i = 1; i + 1 < items.count; i++) {
-        // A short cell right before the shelf is its heading.
-        if (i + 2 == items.count && items[i].frame.size.height < 80) heading = items[i];
-        else [rest addObject:items[i]];
-    }
-    sg_headingPath = heading.indexPath;
-    [order addObject:top];
-    [order addObject:shortcuts];
-    [order addObjectsFromArray:rest];
-    CGFloat gap = MAX(0, CGRectGetMinY(items[1].frame) - CGRectGetMaxY(shortcuts.frame));
-    // The top shelf's heading is gone; the room it had goes between the shelf and the shortcuts.
-    CGFloat spare = heading ? heading.frame.size.height + gap : 0;
-    CGFloat y = CGRectGetMinY(shortcuts.frame);
+    [order addObjectsFromArray:[items subarrayWithRange:NSMakeRange(first, items.count - first)]];
+    [order addObjectsFromArray:[items subarrayWithRange:NSMakeRange(1, first - 1)]];
+    [order addObject:items.firstObject];
+    sg_headingPath = nil;
+    CGFloat gap = MAX(0, CGRectGetMinY(items[1].frame) - CGRectGetMaxY(items.firstObject.frame));
+    CGFloat y = CGRectGetMinY(items.firstObject.frame);
     NSMutableDictionary *frames = [NSMutableDictionary dictionary];
     for (UICollectionViewLayoutAttributes *a in order) {
         CGRect frame = a.frame;
         frame.origin.y = y;
         frames[a.indexPath] = [NSValue valueWithCGRect:frame];
-        y += frame.size.height + gap + (a == top ? spare : 0);
-    }
-    if (heading) {
-        CGRect gone = heading.frame;
-        gone.size.height = 0;
-        gone.origin.y = CGRectGetMinY(shortcuts.frame);
-        frames[heading.indexPath] = [NSValue valueWithCGRect:gone];
+        y += frame.size.height + gap;
     }
     return frames;
 }
@@ -228,7 +268,7 @@ static NSDictionary<NSIndexPath *, NSValue *> *swappedFrames(UICollectionViewLay
     %orig;
     UICollectionViewCell *cell = (UICollectionViewCell *)self;
     UICollectionView *page = sg_pageLayout.collectionView;
-    if (page && cell.superview == page && objc_getAssociatedObject(page, &kAuraKey)) stripBase(cell, 3);
+    if (page && cell.superview == page && objc_getAssociatedObject(page, &kAuraKey)) stripBase(cell, 8);
 }
 
 - (UICollectionViewLayoutAttributes *)preferredLayoutAttributesFittingAttributes:(UICollectionViewLayoutAttributes *)attributes {
@@ -248,6 +288,7 @@ static NSDictionary<NSIndexPath *, NSValue *> *swappedFrames(UICollectionViewLay
         sg_shortcutsPath = sg_topPath = nil;
         sg_headingPath = nil;
         sg_topIndex = NSIntegerMax;
+        [sg_shelves removeAllIndexes];
     }
     if (!SGFlag(SGRKeyHomeTopPicks, YES)) return result;
     if (root && ![root isKindOfClass:shelf ?: NSObject.class] && [root isKindOfClass:UICollectionView.class]) {
@@ -262,6 +303,7 @@ static NSDictionary<NSIndexPath *, NSValue *> *swappedFrames(UICollectionViewLay
     if (!shelf || ![root isKindOfClass:shelf] || result.size.height <= kHeading) {
         // The top's place holds something else now (the feed came again): the next shelf measured takes it.
         if (index == sg_topIndex) sg_topIndex = NSIntegerMax;
+        [sg_shelves removeIndex:(NSUInteger)index];
         return result;
     }
     UICollectionViewLayout *layout = ((UICollectionView *)root).collectionViewLayout;
@@ -270,18 +312,20 @@ static NSDictionary<NSIndexPath *, NSValue *> *swappedFrames(UICollectionViewLay
         sg_topPath = attributes.indexPath;
         [sg_pageLayout invalidateLayout];
     }
-    BOOL large = SGFlag(SGRKeyHomeTopPicks, YES) && index == sg_topIndex;
+    if (!sg_shelves) sg_shelves = [NSMutableIndexSet new];
+    [sg_shelves addIndex:(NSUInteger)index];
+    NSUInteger rank = [sg_shelves countOfIndexesInRange:NSMakeRange(0, (NSUInteger)index)];
+    NSInteger style = rank == 0 ? SGRShelfRows : rank == 1 ? SGRShelfMixes : rank == 2 ? SGRShelfPosters : SGRShelfPlain;
+    BOOL large = style != SGRShelfPlain;
     BOOL was = objc_getAssociatedObject(layout, &kLargeKey) != nil;
-    // The shelf's height as Spotify sizes it, from a measuring before it was large.
+    // The shelf's height as Spotify sizes it, from a measuring before it was restyled.
     if (!was) objc_setAssociatedObject(layout, &kNaturalKey, @(result.size.height), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    if (large != was) {
+    if (style != [objc_getAssociatedObject(layout, &kStyleKey) integerValue]) {
+        objc_setAssociatedObject(layout, &kStyleKey, @(style), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         objc_setAssociatedObject(layout, &kLargeKey, large ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [layout invalidateLayout];
-        static dispatch_once_t once;
-        dispatch_once(&once, ^{
-            SGLog(@"redesign home: top picks at %ld, its layout %@ (%@)", (long)index, NSStringFromClass(layout.class),
-                  objc_getAssociatedObject(layout, &kWrappedKey) ? @"sized by a provider" : @"not made by a provider: left as it is");
-        });
+        for (UICollectionViewCell *cell in ((UICollectionView *)root).visibleCells)
+            SGForEachView(cell, ^(UIView *v) { [v setNeedsLayout]; });
     }
     NSNumber *natural = objc_getAssociatedObject(layout, &kNaturalKey);
     // Spotify's height for the shelf: its first measuring can be an estimate (244 for 235), so a lower one replaces
@@ -295,25 +339,27 @@ static NSDictionary<NSIndexPath *, NSValue *> *swappedFrames(UICollectionViewLay
     // Never shorter than what the shelf lays out: Spotify's height can be taken before its tallest card sized
     // itself (a title on 4 lines), and the shelf then scrolls inside its cell. The shelf's height comes from its
     // cards, not from the cell, so taking it does not feed back.
-    if (natural && large && card) result.size = CGSizeMake(result.size.width, MAX(natural.doubleValue + growth(card.doubleValue),
-                                                                              ceil(layout.collectionViewContentSize.height)));
+    NSNumber *listed = objc_getAssociatedObject(layout, &kListHeightKey);
+    if (style == SGRShelfRows) result.size = CGSizeMake(result.size.width, listed ? listed.doubleValue : kRowHeight * kRows + kHeading);
+    else if (natural && large && card) result.size = CGSizeMake(result.size.width, MAX(natural.doubleValue + growth(card.doubleValue, style),
+                                                                                  ceil(layout.collectionViewContentSize.height)));
     else if (natural && was) result.size = CGSizeMake(result.size.width, natural.doubleValue);
     return result;
 }
 %end
 
 
-BOOL SGRHomeShelfIsLarge(UIView *view) {
+NSInteger SGRHomeShelfStyle(UIView *view) {
     static Class shelf;
     if (!shelf) shelf = NSClassFromString(@"_TtC16Home_CarouselKit29TouchCancellingCollectionView");
     for (UIView *v = view.superview; v; v = v.superview) {
-        if (shelf && [v isKindOfClass:shelf]) return objc_getAssociatedObject(((UICollectionView *)v).collectionViewLayout, &kLargeKey) != nil;
+        if (shelf && [v isKindOfClass:shelf]) return [objc_getAssociatedObject(((UICollectionView *)v).collectionViewLayout, &kStyleKey) integerValue];
     }
-    return NO;
+    return SGRShelfPlain;
 }
 
 SGModRow *SGRHomeTopPicksRow(void) {
-    return SGWithSymbol(SGSwitchRow(@"Top picks", @"Draw Home's first shelf large", SGRKeyHomeTopPicks), @"rectangle.stack");
+    return SGWithSymbol(SGSwitchRow(@"Top picks", @"Quick picks, large mixes and posters", SGRKeyHomeTopPicks), @"rectangle.stack");
 }
 
 static NSInteger gradientMode(void) {
@@ -492,7 +538,9 @@ static void stripBase(UIView *cell, NSUInteger depth) {
         size_t n = CGColorGetNumberOfComponents(fill);
         white = n == 2 ? c[0] > 0.93 : n >= 4 && c[0] > 0.93 && c[1] > 0.93 && c[2] > 0.93;
     }
-    if (white || SGIsBaseSurface(fill)) cell.layer.backgroundColor = NULL;
+    // Only wide plates: a small white button or pill keeps its fill.
+    BOOL plate = cell.bounds.size.width > 300 && (white || SGRIsChosenBackground(fill));
+    if (plate || SGIsBaseSurface(fill)) cell.layer.backgroundColor = NULL;
     if (depth == 0) return;
     for (UIView *sub in cell.subviews) stripBase(sub, depth - 1);
 }
@@ -600,4 +648,8 @@ static void followAlbum(UICollectionView *shelf) {
         if (gradientMode() == kGradientSong) refreshSongAura();
     }];
     %init;
+}
+
+BOOL SGRHomeShelfIsLarge(UIView *view) {
+    return SGRHomeShelfStyle(view) != SGRShelfPlain;
 }

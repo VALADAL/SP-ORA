@@ -26,6 +26,14 @@ static __weak UIView *sg_progressLine;
 static __weak UIView *sg_miniProgressView;
 static __weak UIViewController *sg_container;
 static BOOL sg_docked;
+static char kInlineKey;
+
+// The player's state as it is now; the last reported one can lag behind.
+static SPTPlayerState *liveState(void) {
+    id<SPTPlayer> player = SGKaraokePlayer();
+    SPTPlayerState *state = SGROwnDesign() && [(id)player respondsToSelector:@selector(state)] ? player.state : nil;
+    return state ?: SGPlayerState();
+}
 static CGRect sg_dockRow;   // window coordinates
 static __weak UIView *sg_dockHost;
 static NSTimer *sg_progressTimer;
@@ -96,9 +104,9 @@ static CGFloat progressThickness(void) {
     self.isAccessibilityElement = NO;
     self.clipsToBounds = YES;
     _track = [UIView new];
-    _track.backgroundColor = [UIColor colorWithWhite:1 alpha:0.24];
+    _track.backgroundColor = [UIColor colorWithWhite:SGRLightBackground() ? 0 : 1 alpha:0.18];
     _fill = [UIView new];
-    _fill.backgroundColor = UIColor.whiteColor;
+    _fill.backgroundColor = SGRLightBackground() ? UIColor.blackColor : UIColor.whiteColor;
     [self addSubview:_track];
     [self addSubview:_fill];
     return self;
@@ -151,6 +159,9 @@ static void updateMiniProgress(void) {
     [(SGRMiniProgressView *)custom setProgress:progress thickness:progressThickness()];
 }
 
+static BOOL hasTrack(void);
+static void refreshMini(void);
+
 static void ensureMiniProgress(UIView *card) {
     __block UIView *line = nil;
     SGForEachView(card, ^(UIView *view) {
@@ -180,6 +191,7 @@ static void ensureMiniProgress(UIView *card) {
     if (!sg_progressTimer) {
         sg_progressTimer = [NSTimer timerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *timer) {
             updateMiniProgress();
+            if (SGROwnDesign() && hasTrack()) refreshMini();
         }];
         [NSRunLoop.mainRunLoop addTimer:sg_progressTimer forMode:NSRunLoopCommonModes];
     }
@@ -241,6 +253,10 @@ static void restyleCardContent(UIView *card) {
             }
         });
     }
+    if (SGROwnDesign()) {
+        ensureMiniProgress(card);
+        return;
+    }
     SGForEachView(card, ^(UIView *v) {
         CGSize size = v.bounds.size;
         BOOL square = size.width >= 36 && size.width <= 48 && fabs(size.width - size.height) < 1;
@@ -293,6 +309,7 @@ static void togglePlayback(void);
 
 @implementation SGRMiniPlayer {
     NSString *_marqueeKey;
+    UIButton *_next;
 }
 
 - (instancetype)init {
@@ -322,7 +339,7 @@ static void togglePlayback(void);
     [self.contentView addSubview:_titleClip];
     _title = [UILabel new];
     _title.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-    _title.textColor = SGRPrimary();
+    _title.textColor = SGRLightBackground() ? UIColor.blackColor : SGRPrimary();
     _title.lineBreakMode = NSLineBreakByTruncatingTail;
     _title.numberOfLines = 1;
     _title.userInteractionEnabled = NO;
@@ -330,9 +347,17 @@ static void togglePlayback(void);
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(resumeMarquee) name:UIApplicationDidBecomeActiveNotification object:nil];
 
     _toggle = [UIButton buttonWithType:UIButtonTypeCustom];
-    _toggle.tintColor = SGRPrimary();
+    _toggle.tintColor = SGRLightBackground() ? UIColor.blackColor : SGRPrimary();
     [_toggle addTarget:self action:@selector(toggled) forControlEvents:UIControlEventTouchUpInside];
     [self.contentView addSubview:_toggle];
+    if (SGROwnDesign()) {
+        _next = [UIButton buttonWithType:UIButtonTypeSystem];
+        _next.tintColor = _toggle.tintColor;
+        [_next setImage:[UIImage systemImageNamed:@"forward.fill"] forState:UIControlStateNormal];
+        _next.accessibilityLabel = @"Next";
+        [_next addTarget:self action:@selector(skipped) forControlEvents:UIControlEventTouchUpInside];
+        [self.contentView addSubview:_next];
+    }
     [self setPaused:YES];
     return self;
 }
@@ -348,7 +373,9 @@ static void togglePlayback(void);
     _cover.layer.cornerRadius = rounded ? MIN(9, side * 0.22) : side / 2;
     _cover.layer.cornerCurve = kCACornerCurveContinuous;
     CGFloat toggleWidth = MIN(kToggleWidth, bounds.size.width / 3);
-    _toggle.frame = CGRectMake(bounds.size.width - toggleWidth - 6, 0, toggleWidth, bounds.size.height);
+    CGFloat nextWidth = _next ? toggleWidth : 0;
+    _next.frame = CGRectMake(bounds.size.width - nextWidth - 6, 0, nextWidth, bounds.size.height);
+    _toggle.frame = CGRectMake(bounds.size.width - nextWidth - toggleWidth - 6, 0, toggleWidth, bounds.size.height);
     CGFloat left = CGRectGetMaxX(_cover.frame) + kPillGap;
     _titleClip.frame = CGRectMake(left, 0, MAX(0, CGRectGetMinX(_toggle.frame) - kPillGap - left), bounds.size.height);
     [self layoutTitle];
@@ -432,6 +459,7 @@ static const CGFloat kMarqueeSpeed = 32, kMarqueePause = 1.4, kMarqueeFade = 18;
 
 - (void)opened { openPlayer(); }
 - (void)toggled { togglePlayback(); }
+- (void)skipped { [(id<SPTPlayer>)SGKaraokePlayer() skipToNextTrack]; }
 @end
 
 static SGRMiniPlayer *sg_mini;
@@ -462,7 +490,8 @@ static UIImage *currentCover(void) {
     NSString *artworkTrack = nil;
     UIImage *artwork = SGRNowPlayingArtwork(&artworkTrack, NULL);
     if (artwork && [artworkTrack isEqualToString:SGURIString(state.track.URI)]) return artwork;
-    return cardCover();
+    // The card's first image can be a button's glyph, so the new design never takes it.
+    return SGROwnDesign() ? nil : cardCover();
 }
 
 static BOOL hasTrack(void) {
@@ -482,16 +511,17 @@ BOOL SGRNowPlayingAvailable(void) {
 }
 
 static void refreshMini(void) {
-    SGRMiniPlayer *mini = sg_mini;
-    if (!mini) return;
-    SPTPlayerState *state = SGPlayerState();
-    [mini showTitle:state.track.trackTitle cover:currentCover() paused:state.isPaused];
+    SPTPlayerState *state = liveState();
+    UIImage *cover = currentCover();
+    [sg_mini showTitle:state.track.trackTitle cover:cover paused:state.isPaused];
+    SGRMiniPlayer *inCard = objc_getAssociatedObject(sg_container, &kInlineKey);
+    [inCard showTitle:state.track.trackTitle cover:cover paused:state.isPaused];
 }
 
 static void togglePlayback(void) {
     id<SPTPlayer> player = SGKaraokePlayer();
     if (!player) return;
-    if (SGPlayerState().isPaused) [player resume:nil];
+    if (liveState().isPaused) [player resume:nil];
     else [player pause:nil];
 }
 
@@ -638,6 +668,24 @@ static void styleNowPlayingBar(UIViewController *container) {
     glass.frame = frame;
     SGShapeGlass(glass, radius, NO);
     matchTabBarWidth();
+    if (SGROwnDesign() && bar != container.view) {
+        // The mod's own pill under Spotify's card, whose content is hidden but for the progress line.
+        SGRMiniPlayer *mini = objc_getAssociatedObject(container, &kInlineKey);
+        if (!mini) {
+            mini = [SGRMiniPlayer new];
+            objc_setAssociatedObject(container, &kInlineKey, mini, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        UIView *top = bar;
+        while (top.superview && top.superview != container.view) top = top.superview;
+        if (mini.superview != container.view) [container.view insertSubview:mini belowSubview:top];
+        BOOL playing = hasTrack();
+        mini.frame = frame;
+        mini.hidden = !playing;
+        bar.userInteractionEnabled = !playing;
+        for (UIView *sub in (card ?: bar).subviews) {
+            if (![sub isKindOfClass:SGRMiniProgressView.class]) sub.alpha = playing ? 0 : 1;
+        }
+    }
     // A new track can change the card's size and brings its cover; the pill follows them.
     if (sg_docked) applyDock(NO);
     else refreshMini();
