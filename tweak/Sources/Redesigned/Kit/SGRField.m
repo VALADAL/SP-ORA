@@ -372,7 +372,7 @@ static UIColor *lightened(UIColor *color, UIView *field) {
     for (UIResponder *r = field; r; r = r.nextResponder) {
         if ([NSStringFromClass(r.class) containsString:@"NowPlaying_"]) return color;
     }
-    return [UIColor colorWithHue:h saturation:MIN(0.3, s * 0.4) brightness:0.96 alpha:a];
+    return [UIColor colorWithHue:h saturation:MIN(0.12, s * 0.18) brightness:0.98 alpha:a];
 }
 
 - (void)applyColor:(UIColor *)color animated:(BOOL)animated {

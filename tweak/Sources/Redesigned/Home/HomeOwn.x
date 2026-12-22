@@ -3,6 +3,7 @@
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRLight.h"
 #import "Redesigned/Navbar/Navbar.h"
+#import "Settings/SGPageStyle.h"
 #import <objc/runtime.h>
 
 @interface SGRHomeItem : NSObject
@@ -10,6 +11,7 @@
 @property (nonatomic, strong) UIImage *image;
 @property (nonatomic, weak) UIView *card;
 @property (nonatomic) BOOL shortcut;
+@property (nonatomic) CGFloat pixels;
 @property (nonatomic) CGFloat offset;   // where Spotify's list showed it
 @end
 @implementation SGRHomeItem
@@ -31,8 +33,8 @@ static SGRHomeItem *readCard(UIView *card) {
         if ([v isKindOfClass:UILabel.class] && ((UILabel *)v).text.length) [labels addObject:(UILabel *)v];
         if ([v isKindOfClass:UIImageView.class]) {
             UIImage *found = ((UIImageView *)v).image;
-            CGFloat size = v.bounds.size.width * v.bounds.size.height;
-            if (found && size > area) { image = found; area = size; }
+            CGFloat width = found.size.width * found.scale, size = width * found.size.height * found.scale;
+            if (width >= 100 && size > area) { image = found; area = size; }
         }
     });
     if (!labels.count) return nil;
@@ -42,11 +44,14 @@ static SGRHomeItem *readCard(UIView *card) {
     }];
     SGRHomeItem *item = [SGRHomeItem new];
     item.shortcut = [card.accessibilityIdentifier isEqualToString:@"Shortcut.Card.Home"];
-    NSUInteger first = !item.shortcut && labels.count > 1 ? 1 : 0;   // a shelf card's first line is its kind
+    static NSSet<NSString *> *kinds;
+    if (!kinds) kinds = [NSSet setWithArray:@[@"Playlist", @"Single", @"Album", @"EP", @"Artist", @"Podcast", @"Episode", @"Compilation", @"Sencillo", @"Álbum", @"Artista"]];
+    NSUInteger first = labels.count > 1 && [kinds containsObject:labels[0].text] ? 1 : 0;
     item.kind = first ? labels[0].text : nil;
     item.title = labels[first].text;
     item.subtitle = labels.count > first + 1 ? labels[first + 1].text : @"";
     item.image = image;
+    item.pixels = area;
     item.card = card;
     return item;
 }
@@ -65,6 +70,34 @@ static BOOL tapCard(UIView *card) {
     return sent;
 }
 
+static void pressPlay(NSUInteger tries) {
+    if (!tries) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __block UIView *play = nil;
+        SGForEachView(SGTopController().view, ^(UIView *v) {
+            if (!play && v.window && [v.accessibilityIdentifier isEqualToString:@"header-play-button"]) play = v;
+        });
+        if (!play) {
+            pressPlay(tries - 1);
+            return;
+        }
+        __block UIControl *control = nil;
+        SGForEachView(play, ^(UIView *v) {
+            if (!control && [v isKindOfClass:UIControl.class]) control = (UIControl *)v;
+        });
+        // Already playing this one: pressing would pause it.
+        if (!control || [control.accessibilityLabel localizedCaseInsensitiveContainsString:@"paus"]) return;
+        [control sendActionsForControlEvents:UIControlEventTouchUpInside];
+        UINavigationController *navigation = nil;
+        for (UIResponder *r = play; r && !navigation; r = r.nextResponder) {
+            if ([r isKindOfClass:UIViewController.class]) navigation = ((UIViewController *)r).navigationController;
+        }
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [navigation popViewControllerAnimated:YES];
+        });
+    });
+}
+
 static UILabel *text(NSString *string, CGFloat size, UIFontWeight weight, CGFloat alpha, CGRect frame) {
     UILabel *label = [[UILabel alloc] initWithFrame:frame];
     label.font = [UIFont systemFontOfSize:size weight:weight];
@@ -73,9 +106,77 @@ static UILabel *text(NSString *string, CGFloat size, UIFontWeight weight, CGFloa
     return label;
 }
 
+BOOL SGRHomeOwnWalking;
+
+#define kOrderKey @"spotifyglass.redesign.own.order"
+#define kHiddenKey @"spotifyglass.redesign.own.hidden"
+
+// The sections in the person's order, and the ones they have switched off.
+static NSArray<NSString *> *sectionOrder(void) {
+    NSArray *all = @[@"Selección rápida", @"Tus mezclas", @"Destacados", @"Tus accesos"];
+    NSMutableArray *order = [NSMutableArray array];
+    for (NSString *name in [NSUserDefaults.standardUserDefaults stringArrayForKey:kOrderKey] ?: @[]) {
+        if ([all containsObject:name]) [order addObject:name];
+    }
+    for (NSString *name in all) if (![order containsObject:name]) [order addObject:name];
+    return order;
+}
+
+// Spotify's own shortcuts follow the mod's sections, so a second copy of them starts off switched off.
+static NSArray<NSString *> *sectionsHidden(void) {
+    return [NSUserDefaults.standardUserDefaults stringArrayForKey:kHiddenKey] ?: @[@"Tus accesos"];
+}
+
+@interface SGRHomeEditor : UITableViewController
+@property (nonatomic, copy) void (^changed)(void);
+@end
+@implementation SGRHomeEditor {
+    NSMutableArray<NSString *> *_order;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    _order = [sectionOrder() mutableCopy];
+    self.title = @"Toca para ocultar, arrastra para mover";
+    self.tableView.editing = YES;
+    self.tableView.allowsSelectionDuringEditing = YES;
+    __weak SGRHomeEditor *weak = self;
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithPrimaryAction:
+        [UIAction actionWithTitle:@"Listo" image:nil identifier:nil handler:^(UIAction *a) {
+            [weak dismissViewControllerAnimated:YES completion:weak.changed];
+        }]];
+}
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return (NSInteger)_order.count; }
+- (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    NSString *name = _order[(NSUInteger)path.row];
+    cell.textLabel.text = name;
+    cell.editingAccessoryType = [sectionsHidden() containsObject:name] ? UITableViewCellAccessoryNone : UITableViewCellAccessoryCheckmark;
+    return cell;
+}
+- (UITableViewCellEditingStyle)tableView:(UITableView *)table editingStyleForRowAtIndexPath:(NSIndexPath *)path { return UITableViewCellEditingStyleNone; }
+- (BOOL)tableView:(UITableView *)table shouldIndentWhileEditingRowAtIndexPath:(NSIndexPath *)path { return NO; }
+- (BOOL)tableView:(UITableView *)table canMoveRowAtIndexPath:(NSIndexPath *)path { return YES; }
+- (void)tableView:(UITableView *)table moveRowAtIndexPath:(NSIndexPath *)from toIndexPath:(NSIndexPath *)to {
+    NSString *name = _order[(NSUInteger)from.row];
+    [_order removeObjectAtIndex:(NSUInteger)from.row];
+    [_order insertObject:name atIndex:(NSUInteger)to.row];
+    [NSUserDefaults.standardUserDefaults setObject:_order forKey:kOrderKey];
+}
+- (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
+    NSString *name = _order[(NSUInteger)path.row];
+    NSMutableArray *hidden = [sectionsHidden() mutableCopy];
+    if ([hidden containsObject:name]) [hidden removeObject:name];
+    else [hidden addObject:name];
+    [NSUserDefaults.standardUserDefaults setObject:hidden forKey:kHiddenKey];
+    [table reloadData];
+}
+@end
+
 @interface SGRHomeView : UIView
 @property (nonatomic, weak) UIScrollView *source;
 - (void)tick;
+- (BOOL)embedded;
+- (void)fit;
 @end
 
 @implementation SGRHomeView {
@@ -83,7 +184,11 @@ static UILabel *text(NSString *string, CGFloat size, UIFontWeight weight, CGFloa
     CAGradientLayer *_glow;
     NSMutableArray<SGRHomeItem *> *_items;
     NSString *_filter, *_drawn;
-    NSUInteger _step;
+    NSUInteger _step, _wait;
+    UIView *_clip;
+    CAGradientLayer *_fade;
+    BOOL _embedded;
+    CGFloat _base;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -95,17 +200,29 @@ static UILabel *text(NSString *string, CGFloat size, UIFontWeight weight, CGFloa
     [self.layer addSublayer:_glow];
     _scroll = [UIScrollView new];
     _scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
-    [self addSubview:_scroll];
+    _clip = [UIView new];
+    _fade = [CAGradientLayer layer];
+    _fade.colors = @[(id)[UIColor colorWithWhite:1 alpha:0].CGColor, (id)UIColor.whiteColor.CGColor];
+    _clip.layer.mask = _fade;
+    [_clip addSubview:_scroll];
+    [self addSubview:_clip];
     _items = [NSMutableArray array];
     return self;
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
+    if (_embedded) return;
     _glow.frame = CGRectMake(0, 0, self.bounds.size.width, 320);
-    CGFloat top = self.safeAreaInsets.top + 64;   // under the title and the avatar
+    CGFloat top = self.safeAreaInsets.top + 56;   // under the title and the avatar
     CGRect frame = CGRectMake(0, top, self.bounds.size.width, MAX(0, self.bounds.size.height - top));
-    if (!CGRectEqualToRect(_scroll.frame, frame)) { _scroll.frame = frame; _drawn = nil; }
+    if (!CGRectEqualToRect(_clip.frame, frame)) {
+        _clip.frame = frame;
+        _scroll.frame = _clip.bounds;
+        _fade.frame = _clip.bounds;
+        _fade.locations = @[@0, @(frame.size.height > 0 ? 20 / frame.size.height : 0)];
+        _drawn = nil;
+    }
 }
 
 - (void)harvest {
@@ -119,10 +236,14 @@ static UILabel *text(NSString *string, CGFloat size, UIFontWeight weight, CGFloa
             if (![old.title isEqualToString:seen.title] || ![old.subtitle isEqualToString:seen.subtitle]) continue;
             old.card = v;
             old.offset = seen.offset;
-            if (seen.image) old.image = seen.image;
+            if (seen.pixels > old.pixels) {
+                old.image = seen.image;
+                old.pixels = seen.pixels;
+            }
             return;
         }
-        [self->_items addObject:seen];
+        // Once inside the list the sections stay as they are: what comes later is below them already.
+        if (!self->_embedded) [self->_items addObject:seen];
     });
 }
 
@@ -130,18 +251,56 @@ static UILabel *text(NSString *string, CGFloat size, UIFontWeight weight, CGFloa
 - (void)tick {
     UIScrollView *list = self.source;
     if (!list || !self.window) return;
+    if (!_embedded) SGRHomeOwnWalking = YES;
     [self harvest];
-    if (_step <= 6) {
+    if (_step > 6 && !_embedded) [self embed];
+    if (_step <= 6 && ++_wait % 3 == 0) {
         CGFloat top = -list.adjustedContentInset.top;
         CGFloat end = MAX(top, list.contentSize.height - list.bounds.size.height);
         CGFloat y = _step < 6 ? MIN(end, top + _step * list.bounds.size.height * 0.8) : top;
         [list setContentOffset:CGPointMake(0, y) animated:NO];
         _step++;
     }
-    if (!_scroll.isDragging && !_scroll.isDecelerating) [self draw];
+    if (!list.isDragging && !_scroll.isDragging && !_scroll.isDecelerating) [self draw];
+    if (_embedded) [self fit];
 }
 
+// The walk is over: the sections move into Spotify's list, above its first row, and Spotify's feed follows them.
+- (void)embed {
+    UIScrollView *list = self.source;
+    _embedded = YES;
+    SGRHomeOwnWalking = NO;
+    _base = list.contentInset.top;
+    _glow.hidden = YES;
+    self.backgroundColor = UIColor.clearColor;
+    _clip.layer.mask = nil;
+    _scroll.scrollEnabled = NO;
+    list.accessibilityElementsHidden = NO;
+    [list addSubview:self];
+    _drawn = nil;
+    [self draw];
+    [self fit];
+    [list setContentOffset:CGPointMake(0, -list.adjustedContentInset.top) animated:NO];
+}
+
+- (void)fit {
+    UIScrollView *list = self.source;
+    CGFloat height = _scroll.contentSize.height;
+    CGRect frame = CGRectMake(0, -height, list.bounds.size.width, height);
+    if (!CGRectEqualToRect(self.frame, frame)) self.frame = frame;
+    _clip.frame = self.bounds;
+    _scroll.frame = self.bounds;
+    UIEdgeInsets inset = list.contentInset;
+    if (fabs(inset.top - (_base + height)) > 0.5) {
+        inset.top = _base + height;
+        list.contentInset = inset;
+    }
+}
+
+- (BOOL)embedded { return _embedded; }
+
 - (void)tapped:(SGRHomeTile *)tile {
+    CGPoint was = self.source.contentOffset;
     SGRHomeItem *item = tile.item;
     SGRHomeItem *now = item.card.window ? readCard(item.card) : nil;
     if (![now.title isEqualToString:item.title]) {
@@ -152,13 +311,26 @@ static UILabel *text(NSString *string, CGFloat size, UIFontWeight weight, CGFloa
         [self harvest];
     }
     if (!item.card || !tapCard(item.card)) SGLog(@"own home: nothing to tap for %@", item.title);
+    else if (tile.tag) pressPlay(10);
+    if (_embedded) [self.source setContentOffset:was animated:NO];
 }
 
 - (void)filtered:(UIButton *)pill {
     NSString *kind = pill.currentTitle;
-    _filter = [kind isEqualToString:@"Todo"] ? nil : kind;
+    if (pill) _filter = [kind isEqualToString:@"Todo"] ? nil : kind;
     _drawn = nil;
     [self draw];
+    if (_embedded) {
+        [self fit];
+        [self.source setContentOffset:CGPointMake(0, -self.source.adjustedContentInset.top) animated:NO];
+    }
+}
+
+- (void)edit {
+    SGRHomeEditor *editor = [[SGRHomeEditor alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    __weak SGRHomeView *weak = self;
+    editor.changed = ^{ [weak filtered:nil]; };
+    [SGTopController() presentViewController:[[UINavigationController alloc] initWithRootViewController:editor] animated:YES completion:nil];
 }
 
 - (SGRHomeTile *)tile:(SGRHomeItem *)item frame:(CGRect)frame picture:(CGRect)picture {
@@ -170,6 +342,7 @@ static UILabel *text(NSString *string, CGFloat size, UIFontWeight weight, CGFloa
     image.image = item.image;
     image.contentMode = UIViewContentModeScaleAspectFill;
     image.clipsToBounds = YES;
+    image.backgroundColor = [UIColor colorWithWhite:0.5 alpha:0.18];
     image.layer.cornerRadius = picture.size.width > 100 ? 18 : 10;
     image.layer.cornerCurve = kCACornerCurveContinuous;
     [tile addSubview:image];
@@ -181,10 +354,10 @@ static UILabel *text(NSString *string, CGFloat size, UIFontWeight weight, CGFloa
 - (CGFloat)shelf:(NSString *)name items:(NSArray<SGRHomeItem *> *)items size:(CGSize)size at:(CGFloat)y {
     if (!items.count) return y;
     CGFloat width = _scroll.bounds.size.width;
-    [_scroll addSubview:text(name, 26, UIFontWeightBold, 1, CGRectMake(20, y, width - 40, 32))];
+    [_scroll addSubview:text(name, 22, UIFontWeightBold, 1, CGRectMake(20, y, width - 40, 28))];
     BOOL rows = size.width == 0;
     CGFloat height = rows ? 4 * 64 : size.height + 44, column = width - 60;
-    UIScrollView *shelf = [[UIScrollView alloc] initWithFrame:CGRectMake(0, y + 44, width, height)];
+    UIScrollView *shelf = [[UIScrollView alloc] initWithFrame:CGRectMake(0, y + 38, width, height)];
     shelf.showsHorizontalScrollIndicator = NO;
     CGFloat x = 20;
     for (NSUInteger i = 0; i < items.count; i++) {
@@ -192,6 +365,7 @@ static UILabel *text(NSString *string, CGFloat size, UIFontWeight weight, CGFloa
         if (rows) {
             SGRHomeTile *tile = [self tile:item frame:CGRectMake(20 + (i / 4) * (column + 12), (i % 4) * 64, column, 64)
                                    picture:CGRectMake(0, 6, 52, 52)];
+            tile.tag = 1;
             [tile addSubview:text(item.title, 16, UIFontWeightSemibold, 1, CGRectMake(64, 12, column - 64, 20))];
             [tile addSubview:text(item.subtitle, 14, UIFontWeightRegular, 0.65, CGRectMake(64, 33, column - 64, 18))];
             [shelf addSubview:tile];
@@ -207,13 +381,13 @@ static UILabel *text(NSString *string, CGFloat size, UIFontWeight weight, CGFloa
     }
     shelf.contentSize = CGSizeMake(x + 20, height);
     [_scroll addSubview:shelf];
-    return y + 44 + height + 26;
+    return y + 38 + height + 22;
 }
 
 - (void)draw {
-    NSUInteger pictures = 0;
-    for (SGRHomeItem *item in _items) pictures += item.image != nil;
-    NSString *state = [NSString stringWithFormat:@"%lu/%lu/%@", (unsigned long)_items.count, (unsigned long)pictures, _filter];
+    double pictures = 0;
+    for (SGRHomeItem *item in _items) pictures += item.pixels;
+    NSString *state = [NSString stringWithFormat:@"%lu/%.0f/%@", (unsigned long)_items.count, pictures, _filter];
     if ([state isEqualToString:_drawn]) return;
     _drawn = state;
     for (UIView *v in _scroll.subviews) [v removeFromSuperview];
@@ -221,7 +395,7 @@ static UILabel *text(NSString *string, CGFloat size, UIFontWeight weight, CGFloa
     NSMutableArray *feed = [NSMutableArray array], *mine = [NSMutableArray array];
     NSMutableOrderedSet<NSString *> *kinds = [NSMutableOrderedSet orderedSetWithObject:@"Todo"];
     for (SGRHomeItem *item in _items) {
-        if (item.kind.length && item.kind.length < 14) [kinds addObject:item.kind];
+        if (item.kind.length) [kinds addObject:item.kind];
         if (_filter && ![item.kind isEqualToString:_filter]) continue;
         [(item.shortcut ? mine : feed) addObject:item];
     }
@@ -245,13 +419,29 @@ static UILabel *text(NSString *string, CGFloat size, UIFontWeight weight, CGFloa
     [_scroll addSubview:pills];
 
     NSUInteger quick = MIN((NSUInteger)12, feed.count), mixes = MIN((NSUInteger)8, feed.count - quick);
-    CGFloat y = 62;
-    y = [self shelf:@"Selección rápida" items:[feed subarrayWithRange:NSMakeRange(0, quick)] size:CGSizeZero at:y];
-    y = [self shelf:@"Tus mezclas" items:[feed subarrayWithRange:NSMakeRange(quick, mixes)] size:CGSizeMake(220, 220) at:y];
-    y = [self shelf:@"Destacados" items:[feed subarrayWithRange:NSMakeRange(quick + mixes, feed.count - quick - mixes)]
-               size:CGSizeMake(162, 288) at:y];
-    y = [self shelf:@"Tus accesos" items:mine size:CGSizeMake(116, 116) at:y];
-    _scroll.contentSize = CGSizeMake(_scroll.bounds.size.width, y + 180);   // clear of the mini player and tab bar
+    CGFloat y = 52;
+    NSArray *hidden = sectionsHidden();
+    for (NSString *name in sectionOrder()) {
+        if ([hidden containsObject:name]) continue;
+        if ([name isEqualToString:@"Selección rápida"]) {
+            y = [self shelf:name items:[feed subarrayWithRange:NSMakeRange(0, quick)] size:CGSizeZero at:y];
+        } else if ([name isEqualToString:@"Tus mezclas"]) {
+            y = [self shelf:name items:[feed subarrayWithRange:NSMakeRange(quick, mixes)] size:CGSizeMake(220, 220) at:y];
+        } else if ([name isEqualToString:@"Destacados"]) {
+            y = [self shelf:name items:[feed subarrayWithRange:NSMakeRange(quick + mixes, feed.count - quick - mixes)]
+                       size:CGSizeMake(162, 288) at:y];
+        } else {
+            y = [self shelf:name items:mine size:CGSizeMake(116, 116) at:y];
+        }
+    }
+    UIButton *edit = [UIButton buttonWithType:UIButtonTypeSystem];
+    [edit setTitle:@"Personalizar secciones" forState:UIControlStateNormal];
+    edit.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    edit.frame = CGRectMake(20, y, _scroll.bounds.size.width - 40, 36);
+    [edit addTarget:self action:@selector(edit) forControlEvents:UIControlEventTouchUpInside];
+    [_scroll addSubview:edit];
+    y += 36 + 22;
+    _scroll.contentSize = CGSizeMake(_scroll.bounds.size.width, _embedded ? y : y + 180);   // clear of the mini player and tab bar
 }
 @end
 
@@ -284,6 +474,10 @@ static void layOver(UIViewController *page) {
         }];
     }
     home.source = list;
+    if (home.embedded) {
+        [home fit];
+        return;
+    }
     list.accessibilityElementsHidden = YES;
     if (home.superview != parent) {
         [parent insertSubview:home aboveSubview:branch];

@@ -46,6 +46,7 @@ void SGRSetTabBarMinimized(BOOL minimized, BOOL animated) {
     if (sg_minimized == minimized) return;
     // With nothing playing there is no pill for the row between the buttons: the bar stays whole.
     if (minimized && !SGRNowPlayingAvailable()) return;
+    if (!minimized && SGFlag(SGRKeyNavbarCompact, NO) && SGRNowPlayingAvailable()) return;
     sg_minimized = minimized;
     UIView *stockBar = sg_stockBar;
     if (stockBar) applyMinimized(stockBar, animated);
@@ -286,6 +287,61 @@ static const CGFloat kDockSize = 48, kDockGap = 8;
 @interface SGRDockButton : UIVisualEffectView
 @property (nonatomic, weak) UIView *source;
 @property (nonatomic, readonly) UIImageView *glyph;
+@property (nonatomic, copy) NSArray<UIView *> *all;
+@end
+
+// The other tabs, risen as bubbles over a held button; a touch anywhere else puts them away.
+@interface SGRBubbles : UIControl
+@end
+@implementation SGRBubbles {
+    NSMutableArray<UIControl *> *_bubbles;
+}
+- (void)close {
+    [UIView animateWithDuration:0.18 animations:^{ self.alpha = 0; } completion:^(BOOL done) { [self removeFromSuperview]; }];
+}
+- (void)add:(NSString *)name image:(UIImage *)image from:(CGRect)origin leading:(BOOL)leading action:(void (^)(void))action {
+    if (!_bubbles) _bubbles = [NSMutableArray array];
+    UIVisualEffectView *glass = [[UIVisualEffectView alloc] initWithEffect:SGGlassEffect()];
+    glass.overrideUserInterfaceStyle = SGRChromeStyle();
+    glass.userInteractionEnabled = NO;
+    UIFont *font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    CGFloat width = ceil([name sizeWithAttributes:@{NSFontAttributeName: font}].width) + 66;
+    CGRect end = CGRectMake(leading ? CGRectGetMinX(origin) : CGRectGetMaxX(origin) - width,
+                            CGRectGetMinY(origin) - 58 * (CGFloat)(_bubbles.count + 1), width, 48);
+    UIControl *bubble = [[UIControl alloc] initWithFrame:end];
+    glass.frame = bubble.bounds;
+    SGShapeGlass(glass, 24, YES);
+    [bubble addSubview:glass];
+    UIColor *ink = SGRLightBackground() ? UIColor.blackColor : UIColor.whiteColor;
+    UIImageView *glyph = [[UIImageView alloc] initWithImage:[image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]];
+    glyph.frame = CGRectMake(12, 12, 24, 24);
+    glyph.contentMode = UIViewContentModeScaleAspectFit;
+    glyph.tintColor = ink;
+    UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(46, 0, width - 58, 48)];
+    label.font = font;
+    label.textColor = ink;
+    label.text = name;
+    [glass.contentView addSubview:glyph];
+    [glass.contentView addSubview:label];
+    bubble.isAccessibilityElement = YES;
+    bubble.accessibilityLabel = name;
+    bubble.accessibilityTraits = UIAccessibilityTraitButton;
+    __weak SGRBubbles *weak = self;
+    [bubble addAction:[UIAction actionWithHandler:^(UIAction *a) {
+        [weak close];
+        action();
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [self addSubview:bubble];
+    [_bubbles addObject:bubble];
+    bubble.alpha = 0;
+    bubble.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(0.3, 0.3),
+        CGAffineTransformMakeTranslation(CGRectGetMidX(origin) - CGRectGetMidX(end), CGRectGetMidY(origin) - CGRectGetMidY(end)));
+    [UIView animateWithDuration:0.45 delay:0.04 * _bubbles.count usingSpringWithDamping:0.72 initialSpringVelocity:0
+                        options:UIViewAnimationOptionAllowUserInteraction animations:^{
+        bubble.alpha = 1;
+        bubble.transform = CGAffineTransformIdentity;
+    } completion:nil];
+}
 @end
 
 @implementation SGRDockButton
@@ -301,7 +357,30 @@ static const CGFloat kDockSize = 48, kDockGap = 8;
     [self addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped)]];
     self.isAccessibilityElement = YES;
     self.accessibilityTraits = UIAccessibilityTraitButton;
+    if (SGFlag(SGRKeyNavbarCompact, NO))
+        [self addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(held:)]];
     return self;
+}
+- (void)held:(UILongPressGestureRecognizer *)hold {
+    if (hold.state != UIGestureRecognizerStateBegan || !self.window) return;
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
+    SGRBubbles *menu = [[SGRBubbles alloc] initWithFrame:self.window.bounds];
+    menu.backgroundColor = [UIColor colorWithWhite:0 alpha:0.12];
+    [menu addTarget:menu action:@selector(close) forControlEvents:UIControlEventTouchUpInside];
+    [self.window addSubview:menu];
+    CGRect origin = [self convertRect:self.bounds toView:self.window];
+    BOOL leading = CGRectGetMidX(origin) < CGRectGetMidX(self.window.bounds);
+    for (UIView *item in self.all) {
+        if (item == self.source) continue;
+        __weak UIView *tab = item;
+        [menu add:labelIn(item).text ?: @"" image:glyphOf(item, NO) from:origin leading:leading action:^{
+            if (tab) forwardTap(tab);
+        }];
+    }
+    __weak UIView *anchor = self;
+    [menu add:@"Ajustes" image:[UIImage systemImageNamed:@"gearshape.fill"] from:origin leading:leading action:^{
+        if (anchor) SGOpenModSettings(anchor);
+    }];
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
@@ -380,7 +459,14 @@ static CGRect layoutDock(UIView *stockBar, UIView *host, UITabBar *bar, CGRect c
     for (NSUInteger i = 0; i < 2; i++) {
         SGRDockButton *button = buttons[i];
         UIView *source = sources.count > 1 || i == 0 ? (i == 0 ? sources.firstObject : sources.lastObject) : nil;
+        NSString *chosen = [NSUserDefaults.standardUserDefaults stringForKey:SGRKeyNavbarRightTab];
+        if (i == 1 && chosen && SGFlag(SGRKeyNavbarCompact, NO)) {
+            for (UIView *item in sources) {
+                if (item != sources.firstObject && [labelIn(item).text isEqualToString:chosen]) source = item;
+            }
+        }
         button.source = source;
+        button.all = sources;
         if (button.superview != host) [host addSubview:button];
         if (!circles) place(button, sg_minimized ? (i == 0 ? left : right) : (i == 0 ? capsule : fullRight));
         else if (CGRectIsEmpty(button.bounds)) place(button, sg_minimized ? (i == 0 ? capsule : fullRight) : (i == 0 ? left : right));
@@ -763,6 +849,12 @@ static void syncBar(UIView *stockBar) {
     }
     logBarOnce(bar);
     makeRoom(containerOf(stockBar));
+    if (SGFlag(SGRKeyNavbarCompact, NO) && SGRNowPlayingAvailable()) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!sg_minimized) SGRSetTabBarMinimized(YES, NO);
+            else applyMinimized(stockBar, NO);
+        });
+    }
 }
 
 #pragma mark - hooks

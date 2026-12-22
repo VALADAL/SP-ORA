@@ -50,7 +50,15 @@ NSArray<SGModRow *> *SGRAppearanceRows(void) {
             SGOptionRow(@"Squarer mini player", nil, SGRKeySquareMini),
         ])] footer:nil];
     });
+    SGModRow *right = SGMenuRow(@"Botón derecho del menú", [SGRNavbarLayout() valueForKey:SGRNavbarTitle], ^NSString *{
+        return [NSUserDefaults.standardUserDefaults stringForKey:SGRKeyNavbarRightTab] ?: @"El último";
+    }, ^(NSInteger index) {
+        NSArray<NSString *> *names = [SGRNavbarLayout() valueForKey:SGRNavbarTitle];
+        if (index >= 0 && index < (NSInteger)names.count) [NSUserDefaults.standardUserDefaults setObject:names[(NSUInteger)index] forKey:SGRKeyNavbarRightTab];
+    });
     return @[
+        SGWithSymbol(SGOptionRow(@"Menú compacto", @"Dos botones y el mini player. Mantén uno para ver las demás. Reinicia la app", SGRKeyNavbarCompact), @"circle.grid.2x1"),
+        SGWithSymbol(right, @"plus.circle"),
         SGWithSymbol(SGSwitchRow(@"Diseño nuevo", @"Home y mini player propios. Reinicia la app", SGRKeyOwnDesign), @"sparkles"),
         SGWithSymbol(custom, @"slider.horizontal.3"),
         profile,

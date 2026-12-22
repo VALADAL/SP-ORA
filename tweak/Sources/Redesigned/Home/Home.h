@@ -51,3 +51,6 @@ void SGRHomeProfilePhotoPreferenceChanged(void);
 
 // Whether the view sits in the shelf HomeTopPicks.x draws large (a card of it, or its cell).
 BOOL SGRHomeShelfIsLarge(UIView *view);
+
+// Set while the own Home walks Spotify's hidden list (HomeOwn.x): the title stays put meanwhile.
+extern BOOL SGRHomeOwnWalking;

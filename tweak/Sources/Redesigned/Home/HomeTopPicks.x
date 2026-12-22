@@ -290,7 +290,7 @@ static NSDictionary<NSIndexPath *, NSValue *> *swappedFrames(UICollectionViewLay
         sg_topIndex = NSIntegerMax;
         [sg_shelves removeAllIndexes];
     }
-    if (!SGFlag(SGRKeyHomeTopPicks, YES)) return result;
+    if (!SGFlag(SGRKeyHomeTopPicks, YES) || SGROwnDesign()) return result;
     if (root && ![root isKindOfClass:shelf ?: NSObject.class] && [root isKindOfClass:UICollectionView.class]) {
         UIView *first = ((UICollectionView *)root).visibleCells.firstObject;
         if ([NSStringFromClass(object_getClass(first.subviews.firstObject)) containsString:@"Home_AnchorsAndShortcutsKit"]

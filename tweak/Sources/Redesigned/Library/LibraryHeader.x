@@ -1,3 +1,4 @@
+#import "Redesigned/Navbar/Navbar.h"
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Library.h"
@@ -120,7 +121,8 @@ static void layoutTitle(UIView *header, UIView *spotifyTitle, CGFloat leading, C
 static BOOL isFace(UIView *view) {
     static Class faceClass;
     if (!faceClass) faceClass = NSClassFromString(@"_TtC29ListeningActivity_ElementsKit21AdaptiveFaceContainer");
-    return faceClass && [view isKindOfClass:faceClass];
+    // From 9.1.90 the avatar is the side drawer's button.
+    return (faceClass && [view isKindOfClass:faceClass]) || [view.accessibilityIdentifier isEqualToString:@"Components.UI.SideDrawerButton"];
 }
 
 static NSArray<UIView *> *placeRoot(UIView *header) {
@@ -134,7 +136,14 @@ static NSArray<UIView *> *placeRoot(UIView *header) {
     SGForEachView(header, ^(UIView *view) {
         if (!face && isFace(view) && view.bounds.size.width > 1) face = view;
     });
-    if (face) [trailing addObject:face];
+    SGRNavbarSetProfilePhotoVisible(face);
+    if (face && SGFlag(SGRKeyNavbarProfilePhoto, YES)) [trailing addObject:face];
+    // The filter pills' glass was cut at the top by the views around it.
+    SGForEachView(header, ^(UIView *view) {
+        if ([NSStringFromClass(view.class) containsString:@"ContentFiltersView"]) {
+            SGForEachView(view, ^(UIView *part) { part.clipsToBounds = NO; });
+        }
+    });
     CGFloat trailingEdge = trailing.count ? placeTrailing(header, trailing) : header.bounds.size.width - kRowInset;
     CGRect rowFrame = SGFrameIn(trailing.firstObject ?: spotifyTitle, header);
     CGFloat leading = face ? SGRSideMargin : MAX(SGRSideMargin, CGRectGetMinX(SGFrameIn(spotifyTitle, header)));

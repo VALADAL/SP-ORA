@@ -135,7 +135,7 @@ static UIVisualEffectView *barIn(UIView *wrapper) {
 // Scrolled down: the big title and the avatar fade away and a dark glass gradient takes the top of the screen.
 static void applyScroll(UIScrollView *list) {
     CGFloat p = (list.contentOffset.y + list.adjustedContentInset.top) / kFadeDistance;
-    p = MAX(0, MIN(1, p));
+    p = SGRHomeOwnWalking ? 0 : MAX(0, MIN(1, p));
     sg_scrollProgress = p;
     if (sg_bar && sg_bar.alpha != p) sg_bar.alpha = p;
     if (sg_title && sg_title.alpha != 1 - p) sg_title.alpha = 1 - p;

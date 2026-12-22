@@ -302,6 +302,7 @@ static const CGFloat kPillHeight = 48, kPillInset = 4, kPillGap = 10, kToggleWid
 - (void)showTitle:(NSString *)title cover:(UIImage *)cover paused:(BOOL)paused;
 // Starts a long title scrolling again (an animation does not outlive the app in the background or the pill being off screen).
 - (void)resumeMarquee;
+- (void)showProgress:(CGFloat)progress;
 @end
 
 static void openPlayer(void);
@@ -310,6 +311,7 @@ static void togglePlayback(void);
 @implementation SGRMiniPlayer {
     NSString *_marqueeKey;
     UIButton *_next;
+    UIView *_line;
 }
 
 - (instancetype)init {
@@ -435,6 +437,18 @@ static const CGFloat kMarqueeSpeed = 32, kMarqueePause = 1.4, kMarqueeFade = 18;
     [NSNotificationCenter.defaultCenter removeObserver:self];
 }
 
+- (void)showProgress:(CGFloat)progress {
+    if (!_next) return;
+    if (!_line) {
+        _line = [UIView new];
+        _line.backgroundColor = _toggle.tintColor;
+        _line.userInteractionEnabled = NO;
+        [self.contentView addSubview:_line];
+    }
+    CGFloat inset = 24, width = MAX(0, self.bounds.size.width - 2 * inset);
+    _line.frame = CGRectMake(inset, self.bounds.size.height - 2, width * MAX(0, MIN(1, progress)), 2);
+}
+
 - (void)setPaused:(BOOL)paused {
     _paused = paused;
     UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightSemibold];
@@ -516,6 +530,8 @@ static void refreshMini(void) {
     [sg_mini showTitle:state.track.trackTitle cover:cover paused:state.isPaused];
     SGRMiniPlayer *inCard = objc_getAssociatedObject(sg_container, &kInlineKey);
     [inCard showTitle:state.track.trackTitle cover:cover paused:state.isPaused];
+    double position = state.isPaused ? state.positionAsOfTimestamp : state.position;
+    [inCard showProgress:state.duration > 0 ? position / state.duration : 0];
 }
 
 static void togglePlayback(void) {
@@ -557,6 +573,7 @@ static NSString *sg_miniTrackURI;
         // The queue ended with the bar minimized: the pill has nothing left to show, so the whole bar comes back.
         if (!hasTrack() && SGRTabBarMinimized()) SGRSetTabBarMinimized(NO, YES);
         refreshMini();
+        if (hasTrack() && SGFlag(SGRKeyNavbarCompact, NO)) SGRSetTabBarMinimized(YES, NO);
     });
     if (!trackChanged) return;
     // A new track's cover reaches the card a little after the state does.
@@ -582,6 +599,7 @@ static void applyDock(BOOL animated) {
     SGRMiniPlayer *mini = miniPlayer();
     if (mini.superview != host) [host addSubview:mini];
     refreshMini();
+    if (SGROwnDesign()) mini.hidden = !docked;
 
     CGRect card = [host convertRect:glass.bounds fromView:glass];
     CGRect row = [host convertRect:sg_dockRow fromView:nil];
@@ -682,9 +700,11 @@ static void styleNowPlayingBar(UIViewController *container) {
         mini.frame = frame;
         mini.hidden = !playing;
         bar.userInteractionEnabled = !playing;
-        for (UIView *sub in (card ?: bar).subviews) {
-            if (![sub isKindOfClass:SGRMiniProgressView.class]) sub.alpha = playing ? 0 : 1;
-        }
+        // All of Spotify's bar and the glass behind it, so no edge of theirs shows around the pill.
+        bar.alpha = playing ? 0 : 1;
+        glass.hidden = playing;
+        container.view.layer.borderWidth = 0;
+        container.view.layer.shadowOpacity = 0;
     }
     // A new track can change the card's size and brings its cover; the pill follows them.
     if (sg_docked) applyDock(NO);

@@ -2,6 +2,9 @@
 
 #define SGRKeyNavbar @"spotifyglass.redesign.navbar"
 // Icons only on the glass bar. Off unless set; applies as soon as the bar lays out again.
+// The bar always as two round buttons around the now playing pill; the right one's tab, by its name.
+#define SGRKeyNavbarCompact @"spotifyglass.redesign.navbar.compact"
+#define SGRKeyNavbarRightTab @"spotifyglass.redesign.navbar.rightTab"
 #define SGRKeyNavbarHideLabels @"spotifyglass.redesign.navbar.hideLabels"
 #define SGRKeyNavbarAppleIcons @"spotifyglass.redesign.navbar.appleIcons"
 #define SGRKeyNavbarProfilePhoto @"spotifyglass.redesign.navbar.profilePhoto"
