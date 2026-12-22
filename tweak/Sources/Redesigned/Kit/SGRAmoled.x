@@ -17,6 +17,24 @@ BOOL SGRLightBackground(void) { return sg_light; }
 
 UIUserInterfaceStyle SGRChromeStyle(void) { return sg_light ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark; }
 
+BOOL SGRIsChosenBackground(CGColorRef color) {
+    if (sg_bg < 0 || !color || CGColorGetNumberOfComponents(color) < 4) return NO;
+    const CGFloat *c = CGColorGetComponents(color);
+    return CGColorGetAlpha(color) > 0.98 && fabs(c[0] - channel(16)) < 0.02
+        && fabs(c[1] - channel(8)) < 0.02 && fabs(c[2] - channel(0)) < 0.02;
+}
+
+// A see-through dark fill (round buttons, pills, search field): over a light page it shows as heavy grey.
+static BOOL isDarkFilm(CGColorRef color) {
+    if (!color || CFGetTypeID(color) != CGColorGetTypeID()) return NO;
+    CGFloat a = CGColorGetAlpha(color);
+    if (a < 0.05 || a >= 0.98) return NO;
+    const CGFloat *c = CGColorGetComponents(color);
+    size_t n = CGColorGetNumberOfComponents(color);
+    if (n >= 4 && (fabs(c[0] - c[1]) > 0.04 || fabs(c[1] - c[2]) > 0.04)) return NO;
+    return (n == 2 || n >= 4) && c[0] <= 0.3;
+}
+
 // The full player sits on artwork and stays dark; the mini player (NowPlaying_Bar) does not.
 static BOOL inPlayer(UIResponder *responder) {
     for (; responder; responder = responder.nextResponder) {
@@ -65,10 +83,17 @@ static CGColorRef copyBlack(CGColorRef color) {
 %hook CALayer
 - (void)setBackgroundColor:(CGColorRef)color {
     CALayer *layer = (CALayer *)self;
-    BOOL flips = sg_light && (isBaseGrey(color) || isRaisedGrey(color));
+    BOOL flips = sg_light && (isBaseGrey(color) || isRaisedGrey(color) || isDarkFilm(color));
     if (sg_light) objc_setAssociatedObject(layer, &kBackgroundKey, flips ? (__bridge id)color : nil, OBJC_ASSOCIATION_RETAIN);
     if (sg_light && keptDark(layer)) {
         %orig;
+        return;
+    }
+    if (flips && isDarkFilm(color)) {
+        // A faint shade instead: enough to keep the shape, also for dimming behind sheets.
+        CGColorRef faint = CGColorCreateGenericGray(0, CGColorGetAlpha(color) * 0.15);
+        %orig(faint);
+        CGColorRelease(faint);
         return;
     }
     if (flips && isRaisedGrey(color)) {
@@ -145,6 +170,27 @@ static NSAttributedString *readableText(NSAttributedString *text) {
 }
 
 %group Light
+%hook UIButton
+- (void)setTintColor:(UIColor *)color {
+    %orig(inPlayer((UIResponder *)self) ? color : readable(color));
+}
+%end
+%hook UITextField
+- (void)setAttributedPlaceholder:(NSAttributedString *)text {
+    %orig(text.length && !inPlayer((UIResponder *)self) ? readableText(text) : text);
+}
+- (BOOL)becomeFirstResponder {
+    if (!inPlayer((UIResponder *)self)) self.keyboardAppearance = UIKeyboardAppearanceLight;
+    return %orig;
+}
+%end
+%hook UIVisualEffectView
+- (void)didMoveToWindow {
+    %orig;
+    UIView *view = (UIView *)self;
+    if (view.window && !inPlayer(view)) view.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
+}
+%end
 %hook UILabel
 - (void)setTextColor:(UIColor *)color {
     objc_setAssociatedObject(self, &kTextKey, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -241,12 +287,30 @@ void SGRKeepDark(UIView *view) {
 @interface SGRBackgroundPicker : NSObject <UIColorPickerViewControllerDelegate>
 @end
 
-@implementation SGRBackgroundPicker
-- (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)picker {
+@implementation SGRBackgroundPicker {
+    BOOL _changed;
+}
+- (void)save:(UIColor *)color {
     CGFloat r = 0, g = 0, b = 0, a = 0;
-    [picker.selectedColor getRed:&r green:&g blue:&b alpha:&a];
+    if (![color getRed:&r green:&g blue:&b alpha:&a]) return;
     NSInteger rgb = (lround(MIN(1, MAX(0, r)) * 255) << 16) | (lround(MIN(1, MAX(0, g)) * 255) << 8) | lround(MIN(1, MAX(0, b)) * 255);
     SGSetInt(SGRKeyBackground, rgb);
+    _changed = YES;
+}
+// Saved on every tap in the grid, spectrum or sliders, not only when the picker closes.
+- (void)colorPickerViewController:(UIColorPickerViewController *)picker didSelectColor:(UIColor *)color continuously:(BOOL)continuously {
+    if (!continuously) [self save:color];
+}
+- (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)picker {
+    [self save:picker.selectedColor];
+    if (!_changed) return;
+    _changed = NO;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Color guardado"
+            message:@"Cierra Spotify por completo y ábrelo otra vez para aplicarlo." preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        [SGTopController() presentViewController:alert animated:YES completion:nil];
+    });
 }
 @end
 
@@ -255,7 +319,9 @@ void SGRPickBackground(void) {
     if (!delegate) delegate = [SGRBackgroundPicker new];
     UIColorPickerViewController *picker = [UIColorPickerViewController new];
     picker.supportsAlpha = NO;
-    picker.selectedColor = UIColor.blackColor;
+    NSInteger stored = SGInt(SGRKeyBackground, 0);
+    picker.selectedColor = [UIColor colorWithRed:((stored >> 16) & 0xFF) / 255.0 green:((stored >> 8) & 0xFF) / 255.0
+                                            blue:(stored & 0xFF) / 255.0 alpha:1];
     picker.delegate = delegate;
     [SGTopController() presentViewController:picker animated:YES completion:nil];
 }
