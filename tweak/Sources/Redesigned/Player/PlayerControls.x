@@ -16,6 +16,8 @@
 // id=now-playing-time-take-label and id=now-playing-time-remaning-label, SPTEncoreLabels whose UILabel
 // is id=...-internal (:227). The sticky header has a play button of its own (:492), which a search
 // inside the unit's view never reaches.
+#import "Headers/SPTPlayer.h"
+#import "Redesigned/Kit/SGRLight.h"
 #import <UIKit/UIGestureRecognizerSubclass.h>
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
@@ -38,6 +40,13 @@ static CFTimeInterval sg_tappedUntil;
 static BOOL sg_tappedPaused;
 static __weak SGRGlyphView *sg_playGlyph;
 static __weak UIView *sg_controlsHost;
+static NSHashTable<UIView *> *sg_hosts;
+
+static SPTPlayerState *liveState(void) {
+    id<SPTPlayer> player = SGKaraokePlayer();
+    SPTPlayerState *state = SGROwnDesign() && [(id)player respondsToSelector:@selector(state)] ? player.state : nil;
+    return state ?: SGPlayerState();
+}
 
 void SGRPlayerVanish(UIView *view) {
     if (!view) return;
@@ -110,7 +119,7 @@ static NSString *symbolFor(BOOL paused) {
 
 static void refreshPlayGlyph(BOOL animated) {
     SGRGlyphView *glyph = sg_playGlyph;
-    SPTPlayerState *state = SGPlayerState();
+    SPTPlayerState *state = liveState();
     if (!glyph || !state) return;
     glyph.alpha = spinnerShowing(sg_playButton) ? 0 : 1;
     CFTimeInterval now = CACurrentMediaTime();
@@ -186,6 +195,8 @@ static void playGlyph(UIView *host) {
     skipGlyph(host, @"SPTNowPlayingPreviousTrackButton", &kPreviousKey, @"backward.fill");
     skipGlyph(host, @"SPTNowPlayingNextTrackButton", &kNextKey, @"forward.fill");
     playGlyph(host);
+    if (!sg_hosts) sg_hosts = [NSHashTable weakObjectsHashTable];
+    [sg_hosts addObject:host];
 }
 %end
 
@@ -452,6 +463,12 @@ static const CGFloat kSeekTrackRest = 7, kSeekTrackHeld = 18;
     %init;
     sg_controlsWatcher = [SGRPlayerControlsWatcher new];
     SGAddPlayerStateObserver(sg_controlsWatcher);
+    // The player can hold more than one set of controls: whichever is on screen is kept in step.
+    if (SGROwnDesign()) [NSTimer scheduledTimerWithTimeInterval:0.3 repeats:YES block:^(NSTimer *timer) {
+        for (UIView *host in sg_hosts.allObjects) {
+            if (host.window) playGlyph(host);
+        }
+    }];
     SGRequireClasses(@[
         @"_TtC20NowPlaying_ModesImpl28PlaybackControlsElementsUnit",
         @"_TtC20NowPlaying_ModesImpl19DurationElementUnit",

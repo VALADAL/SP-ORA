@@ -27,6 +27,7 @@
 #import "Redesigned/Kit/SGRKit.h"
 #import "Redesigned/NowPlayingBar/NowPlayingBar.h"
 #import "Player.h"
+#import "Redesigned/Kit/SGRLight.h"
 
 @interface SPTBarOverlayPresentationTransition : NSObject
 - (id<UIViewControllerContextTransitioning>)transitioningContext;
@@ -250,7 +251,7 @@ static char kMorphKey;
 
 static SGRPlayerMorph *morphFor(SPTBarOverlayPresentationTransition *transition, BOOL create) {
     SGRPlayerMorph *morph = objc_getAssociatedObject(transition, &kMorphKey);
-    if (morph || !create || SGRReduceMotion()) return morph;
+    if (morph || !create || SGRReduceMotion() || SGROwnDesign()) return morph;
     id<UIViewControllerContextTransitioning> context = [transition transitioningContext];
     UIView *container = context.containerView, *overlay = [transition overlayView];
     if (!container || !overlay || overlay.superview != container) return nil;
@@ -365,6 +366,16 @@ static void followTransition(id transition, id<UIViewControllerContextTransition
     UIViewController *to = [context viewControllerForKey:UITransitionContextToViewControllerKey];
     UIView *overlay = to.isBeingPresented ? [context viewForKey:UITransitionContextToViewKey] : [context viewForKey:UITransitionContextFromViewKey];
     if (!overlay || overlay.superview != container) return;
+    if (SGROwnDesign()) {
+        // Only a tapped open or close: a dragged one can be let go half way, and stays Spotify's.
+        if (context.isInteractive) return;
+        BOOL opening = to.isBeingPresented;
+        overlay.alpha = opening ? 0 : 1;
+        [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionAllowUserInteraction
+                         animations:^{ overlay.alpha = opening ? 1 : 0; }
+                         completion:^(BOOL finished) { overlay.alpha = 1; }];
+        return;
+    }
     SGRMorphFollower *old = objc_getAssociatedObject(transition, &kFollowerKey);
     [old finish];
     SGRPlayerMorph *morph = [[SGRPlayerMorph alloc] initWithContainer:container overlay:overlay bar:ivarOf(transition, "npbSnapshotView") barRest:CGRectZero];

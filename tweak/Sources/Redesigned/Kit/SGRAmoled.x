@@ -15,6 +15,25 @@ static char kKeepKey, kBackgroundKey, kColorsKey, kTextKey, kAttributedKey, kTin
 
 BOOL SGRLightBackground(void) { return sg_light; }
 
+BOOL SGROwnDesign(void) {
+    static BOOL on;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ on = SGFlag(SGRKeyOwnDesign, YES); });
+    return on;
+}
+
+// The window's root decides the status bar: on a light background its text is dark.
+static void darkStatusBar(UIViewController *root) {
+    static BOOL done;
+    if (done || !root || !SGROwnDesign()) return;
+    done = YES;
+    class_replaceMethod(root.class, @selector(preferredStatusBarStyle),
+        imp_implementationWithBlock(^UIStatusBarStyle(id me) { return UIStatusBarStyleDarkContent; }), "q@:");
+    class_replaceMethod(root.class, @selector(childViewControllerForStatusBarStyle),
+        imp_implementationWithBlock(^UIViewController *(id me) { return nil; }), "@@:");
+    [root setNeedsStatusBarAppearanceUpdate];
+}
+
 UIUserInterfaceStyle SGRChromeStyle(void) { return sg_light ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark; }
 
 BOOL SGRIsChosenBackground(CGColorRef color) {
@@ -233,6 +252,7 @@ static NSAttributedString *readableText(NSAttributedString *text) {
 - (void)becomeKeyWindow {
     %orig;
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
+    darkStatusBar(self.rootViewController);
 }
 %end
 %end
