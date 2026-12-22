@@ -64,6 +64,7 @@ static SGRArtworkField *fieldIn(UIView *page) {
 - (void)layoutSubviews {
     %orig;
     UIScrollView *list = (UIScrollView *)self;
+    SGRFieldFadeWithScroll(fieldOn(list), list);
     if (list.backgroundColor && SGIsBaseSurface(list.backgroundColor.CGColor)) list.backgroundColor = UIColor.clearColor;
 }
 %end

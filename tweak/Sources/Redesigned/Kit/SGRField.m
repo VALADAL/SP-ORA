@@ -1,6 +1,7 @@
 #import "Redesigned/Kit/SGRLight.h"
 #import "Core/SGCore.h"
 #import "SGRField.h"
+#import <objc/runtime.h>
 #import "SGRFlow.h"
 #import "SGRFluid.h"
 #import "SGRBridges.h"
@@ -481,3 +482,34 @@ static UIColor *lightened(UIColor *color, UIView *field) {
 }
 
 @end
+
+#pragma mark - fading with the page's scroll
+
+static const CGFloat kFadeFrom = 60, kFadeOver = 260;
+static char kFaderKey;
+
+@interface SGRFieldFader : NSObject
+@property (nonatomic, weak) SGRArtworkField *field;
+@end
+
+@implementation SGRFieldFader
+- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+    UIScrollView *list = object;
+    CGFloat y = list.contentOffset.y + list.adjustedContentInset.top;
+    CGFloat alpha = 1 - MIN(1, MAX(0, (y - kFadeFrom) / kFadeOver));
+    if (fabs(self.field.alpha - alpha) > 0.005) self.field.alpha = alpha;
+}
+@end
+
+void SGRFieldFadeWithScroll(SGRArtworkField *field, UIView *view) {
+    if (!field || !view) return;
+    __block UIScrollView *list = [view isKindOfClass:UIScrollView.class] ? (UIScrollView *)view : nil;
+    if (!list) SGForEachView(view, ^(UIView *v) {
+        if (!list && [v isKindOfClass:UICollectionView.class] && v.bounds.size.height >= 300) list = (UIScrollView *)v;
+    });
+    if (!list || objc_getAssociatedObject(list, &kFaderKey)) return;
+    SGRFieldFader *fader = [SGRFieldFader new];
+    fader.field = field;
+    objc_setAssociatedObject(list, &kFaderKey, fader, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [list addObserver:fader forKeyPath:@"contentOffset" options:NSKeyValueObservingOptionInitial context:NULL];
+}

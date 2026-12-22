@@ -456,6 +456,10 @@ static CGRect layoutDock(UIView *stockBar, UIView *host, UITabBar *bar, CGRect c
     if (circles) { circles[0] = left; circles[1] = right; }
     if (shapes) { shapes[0] = capsule; shapes[1] = fullRight; }
     UIColor *accent = SGRAccent();
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    for (UIView *item in sources) if (labelIn(item).text.length) [names addObject:labelIn(item).text];
+    if (names.count > 1 && ![names isEqualToArray:[NSUserDefaults.standardUserDefaults stringArrayForKey:SGRKeyNavbarLabels]])
+        [NSUserDefaults.standardUserDefaults setObject:names forKey:SGRKeyNavbarLabels];
     for (NSUInteger i = 0; i < 2; i++) {
         SGRDockButton *button = buttons[i];
         UIView *source = sources.count > 1 || i == 0 ? (i == 0 ? sources.firstObject : sources.lastObject) : nil;

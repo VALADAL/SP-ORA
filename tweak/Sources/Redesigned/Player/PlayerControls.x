@@ -43,9 +43,11 @@ static __weak UIView *sg_controlsHost;
 static NSHashTable<UIView *> *sg_hosts;
 
 static SPTPlayerState *liveState(void) {
+    // The now playing platform's state first: the player asked directly can be an idle one that always says paused.
+    SPTPlayerState *state = SGPlayerState();
+    if (state) return state;
     id<SPTPlayer> player = SGKaraokePlayer();
-    SPTPlayerState *state = SGROwnDesign() && [(id)player respondsToSelector:@selector(state)] ? player.state : nil;
-    return state ?: SGPlayerState();
+    return [(id)player respondsToSelector:@selector(state)] ? player.state : nil;
 }
 
 void SGRPlayerVanish(UIView *view) {
@@ -178,7 +180,7 @@ static void playGlyph(UIView *host) {
     sg_playView = play;
     sg_playButton = button;
     sg_playGlyph = glyph;
-    refreshPlayGlyph(NO);
+    refreshPlayGlyph(YES);   // unanimated here would cut the tap's animation short
 
     static dispatch_once_t once;
     dispatch_once(&once, ^{ SGLog(@"redesign player: play glyph over %@ (disc %@ suppressed), spinner %@", NSStringFromClass(play.class), NSStringFromClass(disc.class), spinnerShowing(button) ? @"showing" : @"hidden"); });

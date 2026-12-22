@@ -5,6 +5,8 @@
 // The bar always as two round buttons around the now playing pill; the right one's tab, by its name.
 #define SGRKeyNavbarCompact @"spotifyglass.redesign.navbar.compact"
 #define SGRKeyNavbarRightTab @"spotifyglass.redesign.navbar.rightTab"
+// The names of the tabs on the bar, as TabBar.x last saw them.
+#define SGRKeyNavbarLabels @"spotifyglass.redesign.navbar.labels"
 #define SGRKeyNavbarHideLabels @"spotifyglass.redesign.navbar.hideLabels"
 #define SGRKeyNavbarAppleIcons @"spotifyglass.redesign.navbar.appleIcons"
 #define SGRKeyNavbarProfilePhoto @"spotifyglass.redesign.navbar.profilePhoto"

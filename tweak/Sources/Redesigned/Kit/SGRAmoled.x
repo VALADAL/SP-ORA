@@ -188,6 +188,14 @@ static NSAttributedString *readableText(NSAttributedString *text) {
     return mapped;
 }
 
+// A light keyboard and dark typing. The keyboard takes its look from the field's traits as well.
+static void lightField(UITextField *field) {
+    if (field.overrideUserInterfaceStyle != UIUserInterfaceStyleLight) field.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
+    if (field.keyboardAppearance != UIKeyboardAppearanceLight) field.keyboardAppearance = UIKeyboardAppearanceLight;
+    UIColor *color = readable(field.textColor);
+    if (color != field.textColor) field.textColor = color;
+}
+
 %group Light
 %hook UIButton
 - (void)setTintColor:(UIColor *)color {
@@ -199,8 +207,14 @@ static NSAttributedString *readableText(NSAttributedString *text) {
     %orig(text.length && !inPlayer((UIResponder *)self) ? readableText(text) : text);
 }
 - (BOOL)becomeFirstResponder {
-    if (!inPlayer((UIResponder *)self)) self.keyboardAppearance = UIKeyboardAppearanceLight;
+    if (!inPlayer((UIResponder *)self)) lightField((UITextField *)self);
     return %orig;
+}
+- (void)setKeyboardAppearance:(UIKeyboardAppearance)appearance {
+    %orig(inPlayer((UIResponder *)self) ? appearance : UIKeyboardAppearanceLight);
+}
+- (void)setTextColor:(UIColor *)color {
+    %orig(inPlayer((UIResponder *)self) ? color : readable(color));
 }
 %end
 %hook UIVisualEffectView
@@ -351,5 +365,17 @@ void SGRPickBackground(void) {
     sg_bg = SGInt(SGRKeyBackground, -1);
     sg_light = sg_bg >= 0 && 0.299 * channel(16) + 0.587 * channel(8) + 0.114 * channel(0) > 0.6;
     %init;
-    if (sg_light) %init(Light);
+    if (sg_light) {
+        %init(Light);
+        // Spotify's field may set its own colours after it takes focus or with each change of the text.
+        for (NSNotificationName name in @[UITextFieldTextDidBeginEditingNotification, UITextFieldTextDidChangeNotification]) {
+            [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
+                UITextField *field = note.object;
+                if (inPlayer(field)) return;
+                BOOL dark = field.keyboardAppearance != UIKeyboardAppearanceLight || field.overrideUserInterfaceStyle != UIUserInterfaceStyleLight;
+                lightField(field);
+                if (dark) [field reloadInputViews];
+            }];
+        }
+    }
 }

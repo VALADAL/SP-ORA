@@ -50,11 +50,16 @@ NSArray<SGModRow *> *SGRAppearanceRows(void) {
             SGOptionRow(@"Squarer mini player", nil, SGRKeySquareMini),
         ])] footer:nil];
     });
-    SGModRow *right = SGMenuRow(@"Botón derecho del menú", [SGRNavbarLayout() valueForKey:SGRNavbarTitle], ^NSString *{
+    // Every tab but the first, which is the left button's.
+    NSArray<NSString *> *tabs = [NSUserDefaults.standardUserDefaults stringArrayForKey:SGRKeyNavbarLabels];
+    tabs = tabs.count > 1 ? [tabs subarrayWithRange:NSMakeRange(1, tabs.count - 1)] : @[@"Search", @"Your Library", @"Create"];
+    NSArray<NSString *> *choices = [@[@"El último"] arrayByAddingObjectsFromArray:tabs];
+    SGModRow *right = SGMenuRow(@"Botón derecho del menú", choices, ^NSString *{
         return [NSUserDefaults.standardUserDefaults stringForKey:SGRKeyNavbarRightTab] ?: @"El último";
     }, ^(NSInteger index) {
-        NSArray<NSString *> *names = [SGRNavbarLayout() valueForKey:SGRNavbarTitle];
-        if (index >= 0 && index < (NSInteger)names.count) [NSUserDefaults.standardUserDefaults setObject:names[(NSUInteger)index] forKey:SGRKeyNavbarRightTab];
+        if (index == 0) [NSUserDefaults.standardUserDefaults removeObjectForKey:SGRKeyNavbarRightTab];
+        else [NSUserDefaults.standardUserDefaults setObject:choices[(NSUInteger)index] forKey:SGRKeyNavbarRightTab];
+        SGRRefreshTabBar();
     });
     return @[
         SGWithSymbol(SGOptionRow(@"Menú compacto", @"Dos botones y el mini player. Mantén uno para ver las demás. Reinicia la app", SGRKeyNavbarCompact), @"circle.grid.2x1"),

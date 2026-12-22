@@ -136,8 +136,9 @@ static NSArray<UIView *> *placeRoot(UIView *header) {
     SGForEachView(header, ^(UIView *view) {
         if (!face && isFace(view) && view.bounds.size.width > 1) face = view;
     });
-    SGRNavbarSetProfilePhotoVisible(face);
-    if (face && SGFlag(SGRKeyNavbarProfilePhoto, YES)) [trailing addObject:face];
+    // No avatar on Library: left where Spotify puts it, it sat under the title.
+    vanish(face);
+    face.hidden = YES;
     // The filter pills' glass was cut at the top by the views around it.
     SGForEachView(header, ^(UIView *view) {
         if ([NSStringFromClass(view.class) containsString:@"ContentFiltersView"]) {
@@ -181,12 +182,11 @@ static void layoutRoot(UIView *page) {
     NSArray<UIView *> *trailing = placeRoot(header);
     if (!trailing.count) return;
 
-    UIView *face = isFace(trailing.lastObject) ? trailing.lastObject : nil;
     static BOOL logged;
-    if (!logged && header.window && face) {
+    if (!logged && header.window) {
         logged = YES;
-        SGLog(@"redesign library: header %@, %lu controls at the trailing edge, avatar %@, chips %@",
-              NSStringFromCGRect(header.frame), (unsigned long)trailing.count, face ? @"found" : @"not found",
+        SGLog(@"redesign library: header %@, %lu controls at the trailing edge, chips %@",
+              NSStringFromCGRect(header.frame), (unsigned long)trailing.count,
               childNamed(header, @"YourLibraryHeaderContentFiltersView") ? @"Spotify's" : @"not found");
     }
 }

@@ -30,9 +30,11 @@ static char kInlineKey;
 
 // The player's state as it is now; the last reported one can lag behind.
 static SPTPlayerState *liveState(void) {
+    // The now playing platform's state first: the player asked directly can be an idle one that always says paused.
+    SPTPlayerState *state = SGPlayerState();
+    if (state) return state;
     id<SPTPlayer> player = SGKaraokePlayer();
-    SPTPlayerState *state = SGROwnDesign() && [(id)player respondsToSelector:@selector(state)] ? player.state : nil;
-    return state ?: SGPlayerState();
+    return [(id)player respondsToSelector:@selector(state)] ? player.state : nil;
 }
 static CGRect sg_dockRow;   // window coordinates
 static __weak UIView *sg_dockHost;

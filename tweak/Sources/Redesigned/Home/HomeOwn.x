@@ -5,6 +5,7 @@
 #import "Redesigned/Navbar/Navbar.h"
 #import "Settings/SGPageStyle.h"
 #import <objc/runtime.h>
+#import <objc/message.h>
 
 @interface SGRHomeItem : NSObject
 @property (nonatomic, copy) NSString *title, *subtitle, *kind;
@@ -70,34 +71,6 @@ static BOOL tapCard(UIView *card) {
     return sent;
 }
 
-static void pressPlay(NSUInteger tries) {
-    if (!tries) return;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        __block UIView *play = nil;
-        SGForEachView(SGTopController().view, ^(UIView *v) {
-            if (!play && v.window && [v.accessibilityIdentifier isEqualToString:@"header-play-button"]) play = v;
-        });
-        if (!play) {
-            pressPlay(tries - 1);
-            return;
-        }
-        __block UIControl *control = nil;
-        SGForEachView(play, ^(UIView *v) {
-            if (!control && [v isKindOfClass:UIControl.class]) control = (UIControl *)v;
-        });
-        // Already playing this one: pressing would pause it.
-        if (!control || [control.accessibilityLabel localizedCaseInsensitiveContainsString:@"paus"]) return;
-        [control sendActionsForControlEvents:UIControlEventTouchUpInside];
-        UINavigationController *navigation = nil;
-        for (UIResponder *r = play; r && !navigation; r = r.nextResponder) {
-            if ([r isKindOfClass:UIViewController.class]) navigation = ((UIViewController *)r).navigationController;
-        }
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            [navigation popViewControllerAnimated:YES];
-        });
-    });
-}
-
 static UILabel *text(NSString *string, CGFloat size, UIFontWeight weight, CGFloat alpha, CGRect frame) {
     UILabel *label = [[UILabel alloc] initWithFrame:frame];
     label.font = [UIFont systemFontOfSize:size weight:weight];
@@ -110,6 +83,69 @@ BOOL SGRHomeOwnWalking;
 
 #define kOrderKey @"spotifyglass.redesign.own.order"
 #define kHiddenKey @"spotifyglass.redesign.own.hidden"
+
+// The last Home shown, kept on disk so the next launch draws it at once instead of waiting for the walk.
+static NSString *cachePath(void) {
+    NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+    return [caches stringByAppendingPathComponent:@"spora-home.plist"];
+}
+
+static NSMutableArray<SGRHomeItem *> *loadCache(void) {
+    NSMutableArray<SGRHomeItem *> *items = [NSMutableArray array];
+    for (NSDictionary *d in [NSArray arrayWithContentsOfFile:cachePath()]) {
+        SGRHomeItem *item = [SGRHomeItem new];
+        item.title = d[@"title"];
+        item.subtitle = d[@"subtitle"];
+        item.kind = d[@"kind"];
+        item.shortcut = [d[@"shortcut"] boolValue];
+        item.offset = [d[@"offset"] doubleValue];
+        if (d[@"image"]) {
+            item.image = [UIImage imageWithData:d[@"image"]];
+            item.pixels = [d[@"pixels"] doubleValue];
+        }
+        [items addObject:item];
+    }
+    return items;
+}
+
+static void saveCache(NSArray<SGRHomeItem *> *items) {
+    if (!items.count) return;
+    NSMutableArray<NSMutableDictionary *> *rows = [NSMutableArray array];
+    NSMutableArray *images = [NSMutableArray array];
+    for (SGRHomeItem *item in items) {
+        NSMutableDictionary *d = [NSMutableDictionary dictionary];
+        d[@"title"] = item.title;
+        d[@"subtitle"] = item.subtitle;
+        d[@"kind"] = item.kind;
+        d[@"shortcut"] = @(item.shortcut);
+        d[@"offset"] = @(item.offset);
+        d[@"pixels"] = @(item.pixels);
+        [rows addObject:d];
+        [images addObject:item.image ?: (id)NSNull.null];
+    }
+    NSString *path = cachePath();
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        for (NSUInteger i = 0; i < rows.count; i++) {
+            if (images[i] != NSNull.null) rows[i][@"image"] = UIImageJPEGRepresentation(images[i], 0.85);
+        }
+        [rows writeToFile:path atomically:YES];
+    });
+}
+
+// Brings the listed item that matches `seen` up to date; NO when there is none.
+static BOOL adopt(NSArray<SGRHomeItem *> *list, SGRHomeItem *seen) {
+    for (SGRHomeItem *old in list) {
+        if (![old.title isEqualToString:seen.title] || ![old.subtitle isEqualToString:seen.subtitle]) continue;
+        old.card = seen.card;
+        old.offset = seen.offset;
+        if (seen.pixels > old.pixels) {
+            old.image = seen.image;
+            old.pixels = seen.pixels;
+        }
+        return YES;
+    }
+    return NO;
+}
 
 // The sections in the person's order, and the ones they have switched off.
 static NSArray<NSString *> *sectionOrder(void) {
@@ -177,12 +213,14 @@ static NSArray<NSString *> *sectionsHidden(void) {
 - (void)tick;
 - (BOOL)embedded;
 - (void)fit;
+- (void)save;
 @end
 
 @implementation SGRHomeView {
     UIScrollView *_scroll;
     CAGradientLayer *_glow;
-    NSMutableArray<SGRHomeItem *> *_items;
+    NSMutableArray<SGRHomeItem *> *_items, *_fresh;   // shown, and read on this launch
+    BOOL _cached;
     NSString *_filter, *_drawn;
     NSUInteger _step, _wait;
     UIView *_clip;
@@ -206,7 +244,9 @@ static NSArray<NSString *> *sectionsHidden(void) {
     _clip.layer.mask = _fade;
     [_clip addSubview:_scroll];
     [self addSubview:_clip];
-    _items = [NSMutableArray array];
+    _items = loadCache();
+    _cached = _items.count > 0;
+    _fresh = _cached ? [NSMutableArray array] : _items;
     return self;
 }
 
@@ -232,18 +272,11 @@ static NSArray<NSString *> *sectionsHidden(void) {
         SGRHomeItem *seen = readCard(v);
         if (!seen) return;
         seen.offset = self.source.contentOffset.y;
-        for (SGRHomeItem *old in self->_items) {
-            if (![old.title isEqualToString:seen.title] || ![old.subtitle isEqualToString:seen.subtitle]) continue;
-            old.card = v;
-            old.offset = seen.offset;
-            if (seen.pixels > old.pixels) {
-                old.image = seen.image;
-                old.pixels = seen.pixels;
-            }
-            return;
-        }
+        BOOL shown = adopt(self->_items, seen);
         // Once inside the list the sections stay as they are: what comes later is below them already.
-        if (!self->_embedded) [self->_items addObject:seen];
+        if (self->_embedded) return;
+        if (self->_fresh == self->_items ? shown : adopt(self->_fresh, seen)) return;
+        [self->_fresh addObject:seen];
     });
 }
 
@@ -252,9 +285,12 @@ static NSArray<NSString *> *sectionsHidden(void) {
     UIScrollView *list = self.source;
     if (!list || !self.window) return;
     if (!_embedded) SGRHomeOwnWalking = YES;
-    [self harvest];
+    _wait++;
+    // Once embedded there is little left to read, so the list is looked through less often.
+    if (!_embedded || _wait % 4 == 0) [self harvest];
     if (_step > 6 && !_embedded) [self embed];
-    if (_step <= 6 && ++_wait % 3 == 0) {
+    // No step before the first card is there (or about 9 s), then one every 0.3 s, 0.6 s with nothing cached.
+    if (_step <= 6 && (_fresh.count || _wait > 60) && _wait % (_cached ? 2 : 4) == 0) {
         CGFloat top = -list.adjustedContentInset.top;
         CGFloat end = MAX(top, list.contentSize.height - list.bounds.size.height);
         CGFloat y = _step < 6 ? MIN(end, top + _step * list.bounds.size.height * 0.8) : top;
@@ -268,6 +304,18 @@ static NSArray<NSString *> *sectionsHidden(void) {
 // The walk is over: the sections move into Spotify's list, above its first row, and Spotify's feed follows them.
 - (void)embed {
     UIScrollView *list = self.source;
+    CGFloat read = _scroll.contentOffset.y;   // where the person had got to in the cached Home
+    if (_fresh != _items && _fresh.count >= 4) {
+        for (SGRHomeItem *old in _items) {
+            for (SGRHomeItem *item in _fresh) {
+                if (old.pixels <= item.pixels || ![old.title isEqualToString:item.title] || ![old.subtitle isEqualToString:item.subtitle]) continue;
+                item.image = old.image;
+                item.pixels = old.pixels;
+            }
+        }
+        _items = _fresh;
+    }
+    _fresh = _items;
     _embedded = YES;
     SGRHomeOwnWalking = NO;
     _base = list.contentInset.top;
@@ -280,8 +328,13 @@ static NSArray<NSString *> *sectionsHidden(void) {
     _drawn = nil;
     [self draw];
     [self fit];
-    [list setContentOffset:CGPointMake(0, -list.adjustedContentInset.top) animated:NO];
+    [list setContentOffset:CGPointMake(0, -list.adjustedContentInset.top + read) animated:NO];
+    saveCache(_items);
+    __weak SGRHomeView *weak = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [weak save]; });
 }
+
+- (void)save { saveCache(_items); }
 
 - (void)fit {
     UIScrollView *list = self.source;
@@ -311,7 +364,6 @@ static NSArray<NSString *> *sectionsHidden(void) {
         [self harvest];
     }
     if (!item.card || !tapCard(item.card)) SGLog(@"own home: nothing to tap for %@", item.title);
-    else if (tile.tag) pressPlay(10);
     if (_embedded) [self.source setContentOffset:was animated:NO];
 }
 
@@ -365,7 +417,6 @@ static NSArray<NSString *> *sectionsHidden(void) {
         if (rows) {
             SGRHomeTile *tile = [self tile:item frame:CGRectMake(20 + (i / 4) * (column + 12), (i % 4) * 64, column, 64)
                                    picture:CGRectMake(0, 6, 52, 52)];
-            tile.tag = 1;
             [tile addSubview:text(item.title, 16, UIFontWeightSemibold, 1, CGRectMake(64, 12, column - 64, 20))];
             [tile addSubview:text(item.subtitle, 14, UIFontWeightRegular, 0.65, CGRectMake(64, 33, column - 64, 18))];
             [shelf addSubview:tile];
@@ -401,18 +452,30 @@ static NSArray<NSString *> *sectionsHidden(void) {
     }
     UIScrollView *pills = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 4, _scroll.bounds.size.width, 36)];
     pills.showsHorizontalScrollIndicator = NO;
+    pills.clipsToBounds = NO;   // the pressed glass swells past the row
     CGFloat x = 20;
     for (NSString *kind in kinds) {
         UIButton *pill = [UIButton buttonWithType:UIButtonTypeCustom];
         [pill setTitle:kind forState:UIControlStateNormal];
         [pill setTitleColor:SGRLightBackground() ? UIColor.blackColor : UIColor.whiteColor forState:UIControlStateNormal];
         pill.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
-        pill.backgroundColor = [UIColor colorWithWhite:SGRLightBackground() ? 0 : 1 alpha:[kind isEqualToString:_filter ?: @"Todo"] ? 0.28 : 0.11];
         CGFloat wide = ceil(pill.intrinsicContentSize.width) + 30;
-        pill.frame = CGRectMake(x, 0, wide, 36);
-        pill.layer.cornerRadius = 18;
+        BOOL selected = [kind isEqualToString:_filter ?: @"Todo"];
+        // Liquid Glass (a blur before iOS 26); the chosen pill's glass is tinted.
+        UIVisualEffect *effect = SGGlassEffect();
+        if ([effect respondsToSelector:@selector(setInteractive:)]) ((void (*)(id, SEL, BOOL))objc_msgSend)(effect, @selector(setInteractive:), YES);
+        if (selected && [effect respondsToSelector:@selector(setTintColor:)])
+            ((void (*)(id, SEL, id))objc_msgSend)(effect, @selector(setTintColor:), [UIColor.systemIndigoColor colorWithAlphaComponent:0.45]);
+        UIVisualEffectView *glass = [[UIVisualEffectView alloc] initWithEffect:effect];
+        glass.overrideUserInterfaceStyle = SGRChromeStyle();
+        glass.frame = CGRectMake(x, 0, wide, 36);
+        SGShapeGlass(glass, 18, YES);
+        pill.frame = glass.bounds;
+        // Before iOS 26 the blur has no tint, so the chosen pill is marked by a fill.
+        if (selected && ![effect respondsToSelector:@selector(setTintColor:)]) pill.backgroundColor = [UIColor colorWithWhite:0.5 alpha:0.35];
         [pill addTarget:self action:@selector(filtered:) forControlEvents:UIControlEventTouchUpInside];
-        [pills addSubview:pill];
+        [glass.contentView addSubview:pill];
+        [pills addSubview:glass];
         x += wide + 8;
     }
     pills.contentSize = CGSizeMake(x + 12, 36);
@@ -468,7 +531,7 @@ static void layOver(UIViewController *page) {
         home = [SGRHomeView new];
         objc_setAssociatedObject(page, &kHomeKey, home, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         __weak SGRHomeView *weak = home;
-        [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer) {
+        [NSTimer scheduledTimerWithTimeInterval:0.15 repeats:YES block:^(NSTimer *timer) {
             if (weak) [weak tick];
             else [timer invalidate];
         }];
@@ -484,7 +547,11 @@ static void layOver(UIViewController *page) {
         [parent bringSubviewToFront:node];
     }
     CGRect frame = [parent convertRect:view.bounds fromView:view];
-    if (!CGRectEqualToRect(home.frame, frame)) home.frame = frame;
+    if (!CGRectEqualToRect(home.frame, frame)) {
+        home.frame = frame;
+        [home layoutIfNeeded];
+        [home tick];   // the cached Home is drawn now, not at the timer's first beat
+    }
 }
 
 %hook _TtC19Home_FunkisPageImpl20FunkisViewController

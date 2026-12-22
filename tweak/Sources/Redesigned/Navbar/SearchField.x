@@ -14,12 +14,14 @@ static BOOL isSearchField(UIView *button) {
     return SGIsLightColor(button.layer.backgroundColor);
 }
 
+static UIColor *ink(void) { return SGRLightBackground() ? UIColor.blackColor : UIColor.whiteColor; }
+
 static void whiten(UIView *view) {
     if ([view isKindOfClass:UILabel.class]) {
-        ((UILabel *)view).textColor = UIColor.whiteColor;
+        ((UILabel *)view).textColor = ink();
     } else if ([NSStringFromClass(view.class) containsString:@"IconView"]) {
-        if ([view respondsToSelector:@selector(setForegroundColor:)]) [view setForegroundColor:UIColor.whiteColor];
-        else view.tintColor = UIColor.whiteColor;
+        if ([view respondsToSelector:@selector(setForegroundColor:)]) [view setForegroundColor:ink()];
+        else view.tintColor = ink();
     }
 }
 
@@ -114,13 +116,13 @@ static void styleSearchField(UIView *button) {
 
 %hook UILabel
 - (void)setTextColor:(UIColor *)color {
-    %orig(SGIsInside((UIView *)self, sg_searchField) ? UIColor.whiteColor : color);
+    %orig(SGIsInside((UIView *)self, sg_searchField) ? ink() : color);
 }
 %end
 
 %hook SPTEncoreIconView
 - (void)setForegroundColor:(UIColor *)color {
-    %orig(SGIsInside((UIView *)self, sg_searchField) ? UIColor.whiteColor : color);
+    %orig(SGIsInside((UIView *)self, sg_searchField) ? ink() : color);
 }
 %end
 
