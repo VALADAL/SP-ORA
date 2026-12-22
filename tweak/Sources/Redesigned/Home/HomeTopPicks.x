@@ -15,8 +15,9 @@
 #import "Redesigned/Kit/SGRKit.h"
 #import "Redesigned/Kit/SGRBridges.h"
 #import "Home.h"
+#import "Redesigned/Kit/SGRLight.h"
 
-static const CGFloat kScale = 1.4, kSmallest = 120, kHeading = 40;
+static const CGFloat kScale = 1.15, kSmallest = 120, kHeading = 40;
 static const NSInteger kGradientDefault = 0, kGradientCustom = 1, kGradientSong = 2;
 // Room added under a large card's text, so a long title or an author's name stays inside the glass card.
 static const CGFloat kTextRoom = 24;
@@ -102,6 +103,9 @@ static CGFloat growth(CGFloat width) {
 %end
 
 
+// The shortcuts stay first, under the title, as Spotify orders the page.
+static const BOOL kShelfFirst = NO;
+
 // The page's layout, with the top shelf (and the heading just above it) laid out before the shortcuts: the two
 // blocks trade places, so the page is as tall as it was. Only frames change; the cells are Spotify's.
 static NSArray<NSIndexPath *> *pathsBetween(UICollectionView *list, NSIndexPath *from, NSIndexPath *to) {
@@ -118,7 +122,7 @@ static NSArray<NSIndexPath *> *pathsBetween(UICollectionView *list, NSIndexPath 
 }
 
 static NSDictionary<NSIndexPath *, NSValue *> *swappedFrames(UICollectionViewLayout *layout) {
-    if (!SGRHomeGlassStyle() || !SGFlag(SGRKeyHomeTopPicks, YES)) return nil;
+    if (!kShelfFirst || !SGRHomeGlassStyle() || !SGFlag(SGRKeyHomeTopPicks, YES)) return nil;
     UICollectionView *list = layout.collectionView;
     if (!list || !sg_shortcutsPath || !sg_topPath || [sg_shortcutsPath compare:sg_topPath] != NSOrderedAscending) return nil;
     if (sg_pageLayout != layout) return nil;
@@ -335,6 +339,8 @@ static NSInteger rgbFromColor(UIColor *color) {
 static UIColor *liftAuraColor(UIColor *color) {
     CGFloat h, saturation, brightness, alpha;
     if (![color getHue:&h saturation:&saturation brightness:&brightness alpha:&alpha]) return color;
+    // On a light background a soft pastel, which black text reads over.
+    if (SGRLightBackground()) return [UIColor colorWithHue:h saturation:MIN(0.22, saturation * 0.3) brightness:0.97 alpha:1];
     return [UIColor colorWithHue:h saturation:MIN(1, saturation * 1.1)
                       brightness:MIN(0.6, MAX(brightness, 0.1) * 1.9) alpha:1];
 }
@@ -478,7 +484,15 @@ static UIImage *coverOf(UIView *card) {
 
 // Cells made or reused after the gradient came carry Spotify's black again: cleared as they lay out.
 static void stripBase(UIView *cell, NSUInteger depth) {
-    if (SGIsBaseSurface(cell.layer.backgroundColor)) cell.layer.backgroundColor = NULL;
+    // On a light background the cells' black has become white, which would hide the gradient just the same.
+    CGColorRef fill = cell.layer.backgroundColor;
+    BOOL white = NO;
+    if (SGRLightBackground() && fill && CGColorGetAlpha(fill) > 0.98) {
+        const CGFloat *c = CGColorGetComponents(fill);
+        size_t n = CGColorGetNumberOfComponents(fill);
+        white = n == 2 ? c[0] > 0.93 : n >= 4 && c[0] > 0.93 && c[1] > 0.93 && c[2] > 0.93;
+    }
+    if (white || SGIsBaseSurface(fill)) cell.layer.backgroundColor = NULL;
     if (depth == 0) return;
     for (UIView *sub in cell.subviews) stripBase(sub, depth - 1);
 }

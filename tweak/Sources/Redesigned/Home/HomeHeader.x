@@ -20,6 +20,7 @@
 //
 // The title is Spotify's own name for the tab, read off its tab bar item (id=TabBar.Item.Home, 10.txt:3100),
 // so it follows the app's language.
+#import "Redesigned/Kit/SGRLight.h"
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Redesigned/Navbar/Navbar.h"
@@ -112,8 +113,9 @@ static BOOL findHeader(UIView *view) {
 
 static UIVisualEffectView *barIn(UIView *wrapper) {
     if (!sg_bar) {
-        sg_bar = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
-        sg_bar.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        // On a light background the fade alone, with no blur: the blur ended in a hard band.
+        sg_bar = [[UIVisualEffectView alloc] initWithEffect:SGRLightBackground() ? nil : [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
+        sg_bar.overrideUserInterfaceStyle = SGRChromeStyle();
         sg_bar.userInteractionEnabled = NO;
         sg_bar.accessibilityElementsHidden = YES;
         sg_bar.alpha = 0;

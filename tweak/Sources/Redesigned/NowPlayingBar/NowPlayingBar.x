@@ -1,3 +1,4 @@
+#import "Redesigned/Kit/SGRLight.h"
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRCustom.h"
 #import "Redesigned/Kit/SGRRepaint.h"
@@ -251,13 +252,15 @@ static void restyleCardContent(UIView *card) {
             u.clipsToBounds = YES;
             outer = u;
         }
-        // Keep the cover inside the pill: shrink it a little and nudge it in.
+        // The cover keeps the same margin to the glass at the left as it has above and below.
         outer.transform = CGAffineTransformIdentity;
-        CGFloat left = CGRectGetMinX([outer convertRect:outer.bounds toView:card]);
-        CGFloat want = 6;
-        if (left < want) {
-            outer.transform = CGAffineTransformMake(0.9, 0, 0, 0.9, want - left - size.width * 0.05, 0);
-        }
+        UIView *glass = sg_cardGlass;
+        CGRect pill = glass.window ? [glass convertRect:glass.bounds toView:card] : card.bounds;
+        CGRect cover = [outer convertRect:outer.bounds toView:card];
+        CGFloat scale = 0.82, side = size.width * scale;
+        CGFloat margin = MAX(6, (pill.size.height - side) / 2);
+        CGFloat dx = CGRectGetMinX(pill) + margin + side / 2 - CGRectGetMidX(cover);
+        outer.transform = CGAffineTransformMake(scale, 0, 0, scale, dx, 0);
         sg_cardArtwork = outer;
     });
     ensureMiniProgress(card);
@@ -296,7 +299,7 @@ static void togglePlayback(void);
     UIVisualEffect *effect = SGGlassEffect();
     if ([effect respondsToSelector:@selector(setInteractive:)]) ((void (*)(id, SEL, BOOL))objc_msgSend)(effect, @selector(setInteractive:), YES);
     if (!(self = [super initWithEffect:effect])) return nil;
-    self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    self.overrideUserInterfaceStyle = SGRChromeStyle();
     SGShapeGlass(self, kPillHeight / 2, YES);
 
     // Behind everything: a touch anywhere on the pill but the button opens the player, and VoiceOver finds one element.
@@ -630,7 +633,7 @@ static void styleNowPlayingBar(UIViewController *container) {
     restyleCardContent(card ?: bar);
 
     UIVisualEffectView *glass = SGGlassFor(container.view, &kGlassKey);
-    if (glass.overrideUserInterfaceStyle != UIUserInterfaceStyleDark) glass.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    if (glass.overrideUserInterfaceStyle != SGRChromeStyle()) glass.overrideUserInterfaceStyle = SGRChromeStyle();
     sg_cardGlass = glass;
     glass.frame = frame;
     SGShapeGlass(glass, radius, NO);

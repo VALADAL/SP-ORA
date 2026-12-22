@@ -1,3 +1,4 @@
+#import "Redesigned/Kit/SGRLight.h"
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Search.h"
@@ -105,7 +106,7 @@ static SGRSearchCardParts *partsIn(UIView *box, UIView *content) {
     if (parts.plate.superview != content) [content insertSubview:parts.plate atIndex:0];
     if (glassAllowed() && !parts.glass) {
         UIVisualEffectView *glass = [UIVisualEffectView new];
-        glass.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        glass.overrideUserInterfaceStyle = SGRChromeStyle();
         glass.userInteractionEnabled = NO;
         glass.accessibilityElementsHidden = YES;
         glass.layer.zPosition = -1;

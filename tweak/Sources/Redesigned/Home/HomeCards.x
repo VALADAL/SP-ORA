@@ -24,54 +24,14 @@ static void roundCorners(UIView *view, CGFloat radius) {
     if (layer.cornerCurve != kCACornerCurveContinuous) layer.cornerCurve = kCACornerCurveContinuous;
 }
 
-static char kBackingKey;
-
-// Top picks' cards sit on a translucent glass card as a whole: the cover at its top, Spotify's text below.
-static const CGFloat kCardRadius = 26;
-
-static void backing(UIView *card, BOOL large) {
-    UIView *back = objc_getAssociatedObject(card, &kBackingKey);
-    if (!large) { back.hidden = YES; return; }
-    if (!back) {
-        back = [UIView new];
-        back.userInteractionEnabled = NO;
-        back.accessibilityElementsHidden = YES;
-        back.backgroundColor = [UIColor colorWithWhite:1 alpha:0.14];
-        back.layer.cornerCurve = kCACornerCurveContinuous;
-        back.layer.borderWidth = 1;
-        back.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.14].CGColor;
-        objc_setAssociatedObject(card, &kBackingKey, back, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    if (back.superview != card) [card insertSubview:back atIndex:0];
-    back.hidden = NO;
-    if (!CGRectEqualToRect(back.frame, card.bounds)) back.frame = card.bounds;
-    if (back.layer.cornerRadius != kCardRadius) back.layer.cornerRadius = kCardRadius;
-}
-
-// A large card's text sits a little in from the glass card's edges, rather than on them.
-static const CGFloat kTextInset = 10;
-
-static void centerText(UIView *card, UIView *holder, BOOL large) {
-    SGForEachView(card, ^(UIView *v) {
-        if (![v isKindOfClass:UILabel.class] || [v isDescendantOfView:holder]) return;
-        CGFloat shift = large ? kTextInset : 0;
-        if (v.transform.tx == shift) return;
-        v.transform = CGAffineTransformMakeTranslation(shift, 0);
-    });
-}
-
 static void roundCover(UIView *card) {
     UIView *holder = SGRFindByIdentifier(card, @"Encore.ImageView", &kImageKey);
     if (holder.bounds.size.width < kCoverMinWidth) return;
-    BOOL glass = SGRHomeGlassStyle();
-    BOOL large = glass && SGRHomeShelfIsLarge(card);
-    if (glass) backing(card, large);
-    if (glass) centerText(card, holder, large);
+    // Large cards are the cover and its text, with no plate behind them.
+    CGFloat radius = SGRHomeGlassStyle() && SGRHomeShelfIsLarge(card) ? 18 : SGRRadiusCover;
     for (UIView *sub in holder.subviews) {
         if (![sub isKindOfClass:UIImageView.class]) continue;
-        roundCorners(sub, large ? kCardRadius : SGRRadiusCover);
-        CACornerMask corners = large ? (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner) : (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner);
-        if (sub.layer.maskedCorners != corners) sub.layer.maskedCorners = corners;
+        roundCorners(sub, radius);
         if (!sub.layer.masksToBounds) sub.layer.masksToBounds = YES;
     }
 }

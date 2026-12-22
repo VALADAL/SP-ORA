@@ -1,3 +1,4 @@
+#import "Redesigned/Kit/SGRLight.h"
 #import "Core/SGCore.h"
 #import "SGRGlass.h"
 #import "SGRTokens.h"
@@ -28,7 +29,7 @@ static UIView *newShape(SGRGlassMode mode) {
             shape.backgroundColor = SGRSolidGlassFill();
             break;
     }
-    shape.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    shape.overrideUserInterfaceStyle = SGRChromeStyle();
     shape.userInteractionEnabled = NO;
     return shape;
 }

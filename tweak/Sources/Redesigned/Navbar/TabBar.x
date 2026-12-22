@@ -1,3 +1,4 @@
+#import "Redesigned/Kit/SGRLight.h"
 #import "Core/SGCore.h"
 #import "Navbar.h"
 #import "Redesigned/Kit/SGRTokens.h"
@@ -292,7 +293,7 @@ static const CGFloat kDockSize = 48, kDockGap = 8;
     UIVisualEffect *effect = SGGlassEffect();
     if ([effect respondsToSelector:@selector(setInteractive:)]) ((void (*)(id, SEL, BOOL))objc_msgSend)(effect, @selector(setInteractive:), YES);
     if (!(self = [super initWithEffect:effect])) return nil;
-    self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    self.overrideUserInterfaceStyle = SGRChromeStyle();
     SGShapeGlass(self, kDockSize / 2, YES);
     _glyph = [UIImageView new];
     _glyph.contentMode = UIViewContentModeCenter;
@@ -674,7 +675,7 @@ static void syncBar(UIView *stockBar) {
     SGRSystemTabBar *bar = objc_getAssociatedObject(stockBar, &kBarKey);
     if (!bar) {
         bar = [[SGRSystemTabBar alloc] initWithFrame:stockBar.bounds];
-        bar.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        bar.overrideUserInterfaceStyle = SGRChromeStyle();
         bar.delegate = bar;
         bar.stockBar = stockBar;
         UILongPressGestureRecognizer *hold = [[UILongPressGestureRecognizer alloc] initWithTarget:bar action:@selector(held:)];

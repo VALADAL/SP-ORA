@@ -1,3 +1,4 @@
+#import "Redesigned/Kit/SGRLight.h"
 #import "Core/SGCore.h"
 #import "SGRField.h"
 #import "SGRFlow.h"
@@ -364,7 +365,18 @@ static const CGFloat kLyricsBlur = 0.3;
     [self updateMotion];
 }
 
+// On a light background a page's field is a pastel of its colour; the player keeps the deep one.
+static UIColor *lightened(UIColor *color, UIView *field) {
+    CGFloat h, s, b, a;
+    if (!SGRLightBackground() || ![color getHue:&h saturation:&s brightness:&b alpha:&a]) return color;
+    for (UIResponder *r = field; r; r = r.nextResponder) {
+        if ([NSStringFromClass(r.class) containsString:@"NowPlaying_"]) return color;
+    }
+    return [UIColor colorWithHue:h saturation:MIN(0.3, s * 0.4) brightness:0.96 alpha:a];
+}
+
 - (void)applyColor:(UIColor *)color animated:(BOOL)animated {
+    color = lightened(color, self);
     if (!color || CGColorEqualToColor(color.CGColor, _color.CGColor)) return;
     CALayer *shown = _solid.presentationLayer ?: _solid;
     id from = (__bridge id)shown.backgroundColor;

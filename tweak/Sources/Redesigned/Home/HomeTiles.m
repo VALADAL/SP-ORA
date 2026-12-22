@@ -1,6 +1,7 @@
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Home.h"
+#import "Redesigned/Kit/SGRLight.h"
 
 // How far the cover sits in from the tile's top, bottom and leading edges, and its corners there.
 static const CGFloat kInset = 6, kCoverRadius = 11, kPillRadius = 18;
@@ -31,6 +32,16 @@ static UIColor *untinted(void) {
 @implementation SGRTileParts
 @end
 
+// The glass tile: the system's clear Liquid Glass and a hairline, with no colour of its own.
+static UIView *glassSurface(void) {
+    // Looked up by name, as Core/SGGlass.m does; style 1 is the clear glass.
+    Class material = NSClassFromString(@"UIGlassEffect");
+    UIVisualEffect *effect = [material respondsToSelector:@selector(effectWithStyle:)] ? [material effectWithStyle:1] : nil;
+    UIVisualEffectView *glass = [[UIVisualEffectView alloc] initWithEffect:effect];
+    glass.overrideUserInterfaceStyle = SGRChromeStyle();
+    return glass;
+}
+
 static SGRTileParts *partsOf(UIView *tile) {
     UIView *holder = SGRFindByIdentifier(tile, @"Encore.ImageView", &kImageKey);
     SGRTileParts *parts = [SGRTileParts new];
@@ -46,10 +57,10 @@ static SGRTileParts *partsOf(UIView *tile) {
 static UIView *surfaceIn(UIView *tile, UIView *fill) {
     UIView *surface = objc_getAssociatedObject(tile, &kSurfaceKey);
     if (!surface) {
-        surface = [UIView new];
+        surface = SGRHomeGlassStyle() ? glassSurface() : [UIView new];
         surface.userInteractionEnabled = NO;
         surface.accessibilityElementsHidden = YES;
-        surface.backgroundColor = untinted();
+        if (!SGRHomeGlassStyle()) surface.backgroundColor = untinted();
         objc_setAssociatedObject(tile, &kSurfaceKey, surface, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (surface.superview != tile) {
@@ -63,17 +74,10 @@ static UIView *surfaceIn(UIView *tile, UIView *fill) {
     if (layer.cornerRadius != radius) layer.cornerRadius = radius;
     if (layer.cornerCurve != kCACornerCurveContinuous) layer.cornerCurve = kCACornerCurveContinuous;
     layer.masksToBounds = YES;
-    layer.borderWidth = 1;
-    layer.borderColor = [UIColor colorWithWhite:1 alpha:0.22].CGColor;
-    CAGradientLayer *sheen = nil;
-    for (CALayer *sub in layer.sublayers) if ([sub isKindOfClass:CAGradientLayer.class]) sheen = (CAGradientLayer *)sub;
-    if (!sheen) {
-        sheen = [CAGradientLayer layer];
-        sheen.colors = @[(id)[UIColor colorWithWhite:1 alpha:0.20].CGColor, (id)[UIColor colorWithWhite:1 alpha:0.02].CGColor,
-                         (id)[UIColor colorWithWhite:0 alpha:0.18].CGColor];
-        [layer addSublayer:sheen];
-    }
-    if (!CGRectEqualToRect(sheen.frame, surface.bounds)) sheen.frame = surface.bounds;
+    layer.borderWidth = 0.5;
+    layer.borderColor = [UIColor colorWithWhite:SGRLightBackground() ? 0 : 1 alpha:SGRLightBackground() ? 0.10 : 0.22].CGColor;
+    // Spotify's grey plate under the glass would show through it.
+    fill.alpha = 0;
     return surface;
 }
 
@@ -103,17 +107,8 @@ static void inset(UIView *square) {
     }
 }
 
-// The pill's colour: the cover's tint taken up to a glass-like, saturated level.
-static UIColor *vivid(UIColor *color) {
-    if (!color) return SGRHomeGlassStyle() ? [UIColor colorWithWhite:1 alpha:0.14] : untinted();
-    if (!SGRHomeGlassStyle()) return color;
-    CGFloat h, sat, b, a;
-    if (![color getHue:&h saturation:&sat brightness:&b alpha:&a]) return color;
-    return [UIColor colorWithHue:h saturation:MIN(1, sat * 1.15) brightness:MAX(b, 0.12) * 3.2 > 0.6 ? 0.6 : MAX(b, 0.12) * 3.2 alpha:0.62];
-}
-
 static void tint(UIView *tile, UIView *surface, UIColor *color, BOOL animated) {
-    color = vivid(color);
+    color = color ?: untinted();
     if ([surface.backgroundColor isEqual:color]) return;
     if (!animated || !tile.window) {
         surface.backgroundColor = color;
@@ -129,6 +124,7 @@ static void refresh(UIView *tile) {
     if (!cover || !square || square.bounds.size.width < 20 || tile.bounds.size.width <= square.bounds.size.width) return;
     UIView *surface = surfaceIn(tile, parts.fill);
     inset(square);
+    if (SGRHomeGlassStyle()) return;
 
     UIImage *image = cover.image;
     if (!image) {

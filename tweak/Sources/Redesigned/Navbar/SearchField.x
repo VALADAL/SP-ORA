@@ -1,3 +1,4 @@
+#import "Redesigned/Kit/SGRLight.h"
 #import "Core/SGCore.h"
 #import "Diagnostics/Diagnostics.h"
 
@@ -83,7 +84,7 @@ static void styleSearchField(UIView *button) {
     button.layer.cornerCurve = kCACornerCurveContinuous;
 
     UIVisualEffectView *glass = SGGlassAt(button, 0);
-    if (glass.overrideUserInterfaceStyle != UIUserInterfaceStyleDark) glass.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    if (glass.overrideUserInterfaceStyle != SGRChromeStyle()) glass.overrideUserInterfaceStyle = SGRChromeStyle();
     glass.frame = button.bounds;
     SGShapeGlass(glass, size.height / 2, YES);
 
