@@ -1,5 +1,6 @@
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
+#import "Redesigned/Kit/SGRLight.h"
 #import "Artist.h"
 
 static NSString *const kPageIdentifier = @"creator-page";
@@ -42,6 +43,7 @@ static SGRArtworkField *fieldIn(UIView *page) {
     if (field) return field;
     field = [[SGRArtworkField alloc] initWithFrame:page.bounds];
     field.bleed = kBleed;
+    field.evenColor = YES;
     objc_setAssociatedObject(page, &kFieldKey, field, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     __weak UIView *weakPage = page;
     [field whenColored:^{ SGRRevealMark(weakPage, SGRRevealColor); }];
@@ -69,7 +71,16 @@ static SGRArtworkField *fieldIn(UIView *page) {
     %orig;
     UIView *list = (UIView *)self;
     if (!SGRArtistPageOf(list)) return;
-    SGRFieldFadeWithScroll(fieldOn(list), list);
+    // On a light background the colour still fades away on the way down; on a dark one it stays the whole page.
+    if (SGRLightBackground()) SGRFieldFadeWithScroll(fieldOn(list), list);
+    // A section painting its own page colour would show as a block over the field. Only full-width views:
+    // smaller ones with the same colour are bubbles and buttons.
+    CGFloat wide = list.bounds.size.width - 40;
+    SGForEachView(list, ^(UIView *v) {
+        CGColorRef paint = v.layer.backgroundColor;
+        if (v.bounds.size.width >= wide && paint && (SGIsBaseSurface(paint) || SGRIsChosenBackground(paint)))
+            v.backgroundColor = UIColor.clearColor;
+    });
     if (list.backgroundColor && SGIsBaseSurface(list.backgroundColor.CGColor)) list.backgroundColor = UIColor.clearColor;
     for (UIView *sub in list.subviews) {
         if (sub.backgroundColor && SGIsBaseSurface(sub.backgroundColor.CGColor)) sub.backgroundColor = UIColor.clearColor;

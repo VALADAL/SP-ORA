@@ -214,6 +214,9 @@ static NSArray<NSString *> *sectionsHidden(void) {
 - (BOOL)embedded;
 - (void)fit;
 - (void)save;
+- (void)draw;
+- (void)placed;
+- (void)standIn;
 @end
 
 @implementation SGRHomeView {
@@ -227,6 +230,7 @@ static NSArray<NSString *> *sectionsHidden(void) {
     CAGradientLayer *_fade;
     BOOL _embedded;
     CGFloat _base;
+    UILabel *_heading;   // stands for Spotify's header until there is one
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -263,6 +267,24 @@ static NSArray<NSString *> *sectionsHidden(void) {
         _fade.locations = @[@0, @(frame.size.height > 0 ? 20 / frame.size.height : 0)];
         _drawn = nil;
     }
+    _heading.frame = CGRectMake(20, self.safeAreaInsets.top + 6, self.bounds.size.width - 40, 40);
+    if (!self.source) [self draw];   // on screen ahead of Spotify's page: nothing else draws yet
+}
+
+// The stand-in heading goes once the view sits under Spotify's own.
+- (void)placed {
+    [_heading removeFromSuperview];
+    _heading = nil;
+    self.layer.zPosition = 0;
+    self.autoresizingMask = UIViewAutoresizingNone;
+}
+
+- (void)standIn {
+    _heading = text(@"Home", 32, UIFontWeightBold, 1, CGRectZero);
+    [self addSubview:_heading];
+    self.layer.zPosition = 1000;   // over whatever Spotify's page puts in while it builds
+    self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self setNeedsLayout];
 }
 
 - (void)harvest {
@@ -510,6 +532,50 @@ static NSArray<NSString *> *sectionsHidden(void) {
 
 static char kHomeKey;
 
+static SGRHomeView *homeOf(UIViewController *page) {
+    SGRHomeView *home = objc_getAssociatedObject(page, &kHomeKey);
+    if (home) return home;
+    home = [SGRHomeView new];
+    objc_setAssociatedObject(page, &kHomeKey, home, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak SGRHomeView *weak = home;
+    [NSTimer scheduledTimerWithTimeInterval:0.15 repeats:YES block:^(NSTimer *timer) {
+        if (weak) [weak tick];
+        else [timer invalidate];
+    }];
+    return home;
+}
+
+static void layOver(UIViewController *page);
+
+// The last Home goes up as soon as the page has a view, so Spotify's own is never seen while it builds.
+static void showAhead(UIViewController *page) {
+    UIView *view = page.viewIfLoaded;
+    if (!view || objc_getAssociatedObject(page, &kHomeKey)) return;
+    if (![NSFileManager.defaultManager fileExistsAtPath:cachePath()]) return;   // first launch: nothing to show yet
+    SGRHomeView *home = homeOf(page);
+    home.frame = view.bounds;
+    [home standIn];
+    [view addSubview:home];
+    [home layoutIfNeeded];
+
+    // The list can get its size without the page laying out again, so it is looked for until found.
+    __weak UIViewController *weakPage = page;
+    __weak SGRHomeView *weak = home;
+    CFTimeInterval began = CACurrentMediaTime();
+    [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *timer) {
+        if (!weakPage || !weak || weak.source) {
+            [timer invalidate];
+            return;
+        }
+        layOver(weakPage);
+        // Never left covering a page it could not find its way into.
+        if (!weak.source && CACurrentMediaTime() - began > 8) {
+            [timer invalidate];
+            [weak removeFromSuperview];
+        }
+    }];
+}
+
 static void layOver(UIViewController *page) {
     UIView *view = page.viewIfLoaded;
     __block UIScrollView *list = nil;
@@ -526,23 +592,15 @@ static void layOver(UIViewController *page) {
     while (branch.superview && branch.superview != parent) branch = branch.superview;
     if (!parent || branch == node) return;
 
-    SGRHomeView *home = objc_getAssociatedObject(page, &kHomeKey);
-    if (!home) {
-        home = [SGRHomeView new];
-        objc_setAssociatedObject(page, &kHomeKey, home, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        __weak SGRHomeView *weak = home;
-        [NSTimer scheduledTimerWithTimeInterval:0.15 repeats:YES block:^(NSTimer *timer) {
-            if (weak) [weak tick];
-            else [timer invalidate];
-        }];
-    }
+    SGRHomeView *home = homeOf(page);
     home.source = list;
     if (home.embedded) {
         [home fit];
         return;
     }
     list.accessibilityElementsHidden = YES;
-    if (home.superview != parent) {
+    if (home.superview != parent || home.layer.zPosition != 0) {
+        [home placed];
         [parent insertSubview:home aboveSubview:branch];
         [parent bringSubviewToFront:node];
     }
@@ -555,6 +613,14 @@ static void layOver(UIViewController *page) {
 }
 
 %hook _TtC19Home_FunkisPageImpl20FunkisViewController
+- (void)viewDidLoad {
+    %orig;
+    showAhead((UIViewController *)self);
+}
+- (void)viewWillAppear:(BOOL)animated {
+    %orig;
+    showAhead((UIViewController *)self);
+}
 - (void)viewDidLayoutSubviews {
     %orig;
     layOver((UIViewController *)self);

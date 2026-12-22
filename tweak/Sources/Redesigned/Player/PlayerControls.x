@@ -119,6 +119,27 @@ static NSString *symbolFor(BOOL paused) {
     return paused ? @"play.fill" : @"pause.fill";
 }
 
+// The image is set outright, never through a symbol transition: one cut short left the old glyph on screen
+// while the glyph held the new name, so nothing set it again. The change is animated on the layer instead.
+static void showPaused(SGRGlyphView *glyph, BOOL paused, BOOL animated) {
+    BOOL changed = ![glyph.symbol isEqualToString:symbolFor(paused)];
+    [glyph setSymbol:symbolFor(paused) animated:NO];
+    UIImage *image = [UIImage systemImageNamed:symbolFor(paused)];
+    if (![glyph.image isEqual:image]) glyph.image = image;
+    if (!changed || !animated || !glyph.window || UIAccessibilityIsReduceMotionEnabled()) return;
+    CABasicAnimation *pop = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
+    pop.fromValue = @0.55;
+    pop.toValue = @1;
+    CABasicAnimation *appear = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    appear.fromValue = @0;
+    appear.toValue = @1;
+    CAAnimationGroup *both = [CAAnimationGroup animation];
+    both.animations = @[pop, appear];
+    both.duration = 0.22;
+    both.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+    [glyph.layer addAnimation:both forKey:@"sgr_swap"];
+}
+
 static void refreshPlayGlyph(BOOL animated) {
     SGRGlyphView *glyph = sg_playGlyph;
     SPTPlayerState *state = liveState();
@@ -129,7 +150,7 @@ static void refreshPlayGlyph(BOOL animated) {
         if (state.isPaused != sg_tappedPaused) return;
         sg_tappedUntil = 0;
     }
-    [glyph setSymbol:symbolFor(state.isPaused) animated:animated];
+    showPaused(glyph, state.isPaused, animated);
 }
 
 // The player's state reaches the glyph a beat after the tap (the request goes through the player core
@@ -140,7 +161,7 @@ static void playTapped(void) {
     if (!glyph || glyph.alpha == 0) return;
     sg_tappedPaused = ![glyph.symbol isEqualToString:@"play.fill"];
     sg_tappedUntil = CACurrentMediaTime() + kTapTrust;
-    [glyph setSymbol:symbolFor(sg_tappedPaused) animated:YES];
+    showPaused(glyph, sg_tappedPaused, YES);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kTapTrust * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ refreshPlayGlyph(YES); });
 }
 

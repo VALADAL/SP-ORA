@@ -203,6 +203,11 @@ static const CGFloat kLyricsBlur = 0.3;
     // and setLyricsBlurred.
 }
 
+- (void)setEvenColor:(BOOL)evenColor {
+    _evenColor = evenColor;
+    _black.hidden = evenColor || _fluid || _flows || _fills;
+}
+
 #pragma mark - the moving field
 
 - (void)setFluid:(BOOL)fluid {
@@ -216,7 +221,7 @@ static const CGFloat kLyricsBlur = 0.3;
     // The fluid field is the whole picture, as the moving one is.
     _fluidLayer.hidden = !fluid || _covered;
     _fluidLayer.opacity = (float)_fluidOpacity;
-    _black.hidden = fluid || _flows || _fills;
+    _black.hidden = fluid || _flows || _fills || _evenColor;
     _backdrop.hidden = fluid || _flows || _fills;
     _fillBackground.hidden = !_fills || fluid || _flows;
     _fill.hidden = fluid || _flows || !_fills || !_image.CGImage;
@@ -236,7 +241,7 @@ static const CGFloat kLyricsBlur = 0.3;
         [self.layer insertSublayer:_flow above:_solid];
     }
     // The moving field is the whole picture: no still backdrop over it, no fade to black under it.
-    _black.hidden = flows || _fluid || _fills;
+    _black.hidden = flows || _fluid || _fills || _evenColor;
     _backdrop.hidden = flows || _fluid || _fills;
     _fillBackground.hidden = !_fills || flows || _fluid;
     _fill.hidden = flows || _fluid || !_fills || !_image.CGImage;
@@ -490,26 +495,59 @@ static char kFaderKey;
 
 @interface SGRFieldFader : NSObject
 @property (nonatomic, weak) SGRArtworkField *field;
+@property (nonatomic) BOOL showsThrough, pending;
 @end
+
+// Only full-width views: smaller ones in the same colour are buttons and bubbles.
+static void clearPagePaint(UIScrollView *list) {
+    CGFloat wide = list.bounds.size.width - 40;
+    SGForEachView(list, ^(UIView *v) {
+        CGColorRef paint = v.layer.backgroundColor;
+        if (paint && v.bounds.size.width >= wide && (SGIsBaseSurface(paint) || SGRIsChosenBackground(paint)))
+            v.backgroundColor = UIColor.clearColor;
+    });
+}
 
 @implementation SGRFieldFader
 - (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
     UIScrollView *list = object;
+    if (self.showsThrough) {
+        // After this turn of the run loop, when the list has put the new rows in.
+        if (self.pending) return;
+        self.pending = YES;
+        __weak UIScrollView *weakList = list;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.pending = NO;
+            if (weakList) clearPagePaint(weakList);
+        });
+        return;
+    }
     CGFloat y = list.contentOffset.y + list.adjustedContentInset.top;
     CGFloat alpha = 1 - MIN(1, MAX(0, (y - kFadeFrom) / kFadeOver));
     if (fabs(self.field.alpha - alpha) > 0.005) self.field.alpha = alpha;
 }
 @end
 
-void SGRFieldFadeWithScroll(SGRArtworkField *field, UIView *view) {
+static void follow(SGRArtworkField *field, UIView *view, BOOL showsThrough) {
     if (!field || !view) return;
     __block UIScrollView *list = [view isKindOfClass:UIScrollView.class] ? (UIScrollView *)view : nil;
     if (!list) SGForEachView(view, ^(UIView *v) {
-        if (!list && [v isKindOfClass:UICollectionView.class] && v.bounds.size.height >= 300) list = (UIScrollView *)v;
+        if (!list && ([v isKindOfClass:UICollectionView.class] || [v isKindOfClass:UITableView.class]) && v.bounds.size.height >= 300)
+            list = (UIScrollView *)v;
     });
-    if (!list || objc_getAssociatedObject(list, &kFaderKey)) return;
+    if (!list) return;
+    if (showsThrough) clearPagePaint(list);
+    if (objc_getAssociatedObject(list, &kFaderKey)) return;
     SGRFieldFader *fader = [SGRFieldFader new];
     fader.field = field;
+    fader.showsThrough = showsThrough;
     objc_setAssociatedObject(list, &kFaderKey, fader, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [list addObserver:fader forKeyPath:@"contentOffset" options:NSKeyValueObservingOptionInitial context:NULL];
+    if (showsThrough) [list addObserver:fader forKeyPath:@"contentSize" options:0 context:NULL];
+}
+
+void SGRFieldFadeWithScroll(SGRArtworkField *field, UIView *view) { follow(field, view, NO); }
+
+void SGRFieldShowThrough(SGRArtworkField *field, UIView *view) {
+    if (SGRLightBackground()) follow(field, view, YES);
 }

@@ -28,11 +28,19 @@ void SGRPlaylistSetArtwork(UIView *view, UIImage *image) {
     if (image) [fieldOn(view) setArtwork:image identity:nil animated:YES];
 }
 
+void SGRPlaylistSetLiked(UIView *view) {
+    SGRArtworkField *field = fieldOn(view);
+    if (!field) return;
+    field.evenColor = NO;
+    [field setPreferredColor:[UIColor colorWithRed:0.17 green:0.29 blue:0.84 alpha:1]];
+}
+
 static SGRArtworkField *fieldIn(UIView *page) {
     SGRArtworkField *field = objc_getAssociatedObject(page, &kFieldKey);
     if (field) return field;
     field = [[SGRArtworkField alloc] initWithFrame:page.bounds];
     field.bleed = kBleed;
+    field.evenColor = YES;
     objc_setAssociatedObject(page, &kFieldKey, field, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     __weak UIView *weakPage = page;
     [field whenColored:^{ SGRRevealMark(weakPage, SGRRevealColor); }];
@@ -64,7 +72,7 @@ static SGRArtworkField *fieldIn(UIView *page) {
 - (void)layoutSubviews {
     %orig;
     UIScrollView *list = (UIScrollView *)self;
-    SGRFieldFadeWithScroll(fieldOn(list), list);
+    SGRFieldShowThrough(fieldOn(list), list);
     if (list.backgroundColor && SGIsBaseSurface(list.backgroundColor.CGColor)) list.backgroundColor = UIColor.clearColor;
 }
 %end

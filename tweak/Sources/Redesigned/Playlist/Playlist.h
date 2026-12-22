@@ -13,3 +13,5 @@ UIView *SGRPlaylistPageOf(UIView *view);
 UIColor *SGRPlaylistFieldColor(UIView *view);
 // The cover of the page `view` is on, for its field to take its colour from. The same image again is a no-op.
 void SGRPlaylistSetArtwork(UIView *view, UIImage *image);
+// Liked Songs has no cover to take a colour from: its own blue, fading out down the screen.
+void SGRPlaylistSetLiked(UIView *view);

@@ -5,10 +5,15 @@ extern NSNotificationName const SGRFieldColorDidChangeNotification;
 @class SGRArtworkField;
 // Fades the field out as the page under `view` (its list, or `view` itself) is scrolled down, and back on the way up.
 void SGRFieldFadeWithScroll(SGRArtworkField *field, UIView *view);
+// Keeps the field's colour showing down the whole page: on a light background the page's rows and sections
+// paint the background colour over it, which this takes off as they come into the list.
+void SGRFieldShowThrough(SGRArtworkField *field, UIView *view);
 
 @interface SGRArtworkField : UIView
 @property (nonatomic) UIEdgeInsets bleed;
 @property (nonatomic) BOOL showsBackdrop;
+// The colour alone down the whole page: no fade to black under the artwork.
+@property (nonatomic) BOOL evenColor;
 @property (nonatomic) BOOL flows;
 // The sharp artwork layered over the blurred backdrop, fading into it toward the bottom.
 @property (nonatomic) BOOL fills;

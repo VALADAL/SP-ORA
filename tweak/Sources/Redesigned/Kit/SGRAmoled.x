@@ -196,7 +196,67 @@ static void lightField(UITextField *field) {
     if (color != field.textColor) field.textColor = color;
 }
 
+// Typing on a light background. Whatever holds the keyboard, and the windows it takes its look from, are
+// light while it is up: a field told so on its own still got a dark keyboard.
+static char kWindowStyleKey;
+
+static __weak UIResponder *sg_typing;
+
+static void lightWindows(BOOL light) {
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            NSNumber *before = objc_getAssociatedObject(window, &kWindowStyleKey);
+            if (light) {
+                if (!before) objc_setAssociatedObject(window, &kWindowStyleKey, @(window.overrideUserInterfaceStyle), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                window.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
+            } else if (before) {
+                window.overrideUserInterfaceStyle = (UIUserInterfaceStyle)before.integerValue;
+                objc_setAssociatedObject(window, &kWindowStyleKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        }
+    }
+}
+
+static void lightTyping(void) {
+    sg_typing = nil;
+    [UIApplication.sharedApplication sendAction:NSSelectorFromString(@"sgr_noteTyping:") to:nil from:nil forEvent:nil];
+    UIResponder *typing = sg_typing;
+    if (!typing || inPlayer(typing)) return;
+    lightWindows(YES);
+
+    BOOL reload = NO;
+    if ([typing respondsToSelector:@selector(setKeyboardAppearance:)] && [typing respondsToSelector:@selector(keyboardAppearance)]) {
+        id<UITextInputTraits> traits = (id<UITextInputTraits>)typing;
+        if (traits.keyboardAppearance != UIKeyboardAppearanceLight) {
+            traits.keyboardAppearance = UIKeyboardAppearanceLight;
+            reload = YES;
+        }
+    }
+    if ([typing isKindOfClass:UITextField.class]) {
+        UITextField *field = (UITextField *)typing;
+        if (readable(field.textColor) != field.textColor) {
+            field.textColor = UIColor.blackColor;
+            NSMutableDictionary *attributes = [field.defaultTextAttributes mutableCopy];
+            attributes[NSForegroundColorAttributeName] = UIColor.blackColor;
+            field.defaultTextAttributes = attributes;
+        }
+    } else if ([typing isKindOfClass:UITextView.class]) {
+        UITextView *text = (UITextView *)typing;
+        if (readable(text.textColor) != text.textColor) text.textColor = UIColor.blackColor;
+    }
+    if (reload) [typing reloadInputViews];
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ SGLog(@"redesign light: typing in %@", NSStringFromClass(typing.class)); });
+}
+
 %group Light
+%hook UIResponder
+%new
+- (void)sgr_noteTyping:(id)sender {
+    sg_typing = (UIResponder *)self;
+}
+%end
 %hook UIButton
 - (void)setTintColor:(UIColor *)color {
     %orig(inPlayer((UIResponder *)self) ? color : readable(color));
@@ -209,6 +269,9 @@ static void lightField(UITextField *field) {
 - (BOOL)becomeFirstResponder {
     if (!inPlayer((UIResponder *)self)) lightField((UITextField *)self);
     return %orig;
+}
+- (void)setAttributedText:(NSAttributedString *)text {
+    %orig(text.length && !inPlayer((UIResponder *)self) ? readableText(text) : text);
 }
 - (void)setKeyboardAppearance:(UIKeyboardAppearance)appearance {
     %orig(inPlayer((UIResponder *)self) ? appearance : UIKeyboardAppearanceLight);
@@ -367,15 +430,17 @@ void SGRPickBackground(void) {
     %init;
     if (sg_light) {
         %init(Light);
-        // Spotify's field may set its own colours after it takes focus or with each change of the text.
-        for (NSNotificationName name in @[UITextFieldTextDidBeginEditingNotification, UITextFieldTextDidChangeNotification]) {
+        // Spotify's field may set its own colours after it takes focus or with each change of the text, so
+        // this runs a turn later.
+        for (NSNotificationName name in @[UIKeyboardWillShowNotification, UITextFieldTextDidBeginEditingNotification,
+                 UITextFieldTextDidChangeNotification, UITextViewTextDidBeginEditingNotification, UITextViewTextDidChangeNotification]) {
             [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
-                UITextField *field = note.object;
-                if (inPlayer(field)) return;
-                BOOL dark = field.keyboardAppearance != UIKeyboardAppearanceLight || field.overrideUserInterfaceStyle != UIUserInterfaceStyleLight;
-                lightField(field);
-                if (dark) [field reloadInputViews];
+                lightTyping();
+                dispatch_async(dispatch_get_main_queue(), ^{ lightTyping(); });
             }];
         }
+        [NSNotificationCenter.defaultCenter addObserverForName:UIKeyboardWillHideNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+            lightWindows(NO);
+        }];
     }
 }
