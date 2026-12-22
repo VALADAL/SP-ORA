@@ -62,7 +62,7 @@ static NSCollectionLayoutSection *rows(NSCollectionLayoutSection *made, id<NSCol
     NSCollectionLayoutSize *column = [NSCollectionLayoutSize sizeWithWidthDimension:[NSCollectionLayoutDimension absoluteDimension:width]
                                                                     heightDimension:[NSCollectionLayoutDimension absoluteDimension:kRowHeight * kRows]];
     NSCollectionLayoutGroup *group = [NSCollectionLayoutGroup verticalGroupWithLayoutSize:column
-        subitem:[NSCollectionLayoutItem itemWithLayoutSize:row] count:(NSInteger)kRows];
+        repeatingSubitem:[NSCollectionLayoutItem itemWithLayoutSize:row] count:(NSInteger)kRows];
     NSCollectionLayoutSection *section = [NSCollectionLayoutSection sectionWithGroup:group];
     section.interGroupSpacing = 16;
     section.contentInsets = made.contentInsets;
