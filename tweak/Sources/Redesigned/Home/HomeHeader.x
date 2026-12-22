@@ -195,10 +195,15 @@ static void layoutHeader(UIViewController *page) {
     UIFont *font = SGRFont(UIFontTextStyleLargeTitle, UIFontWeightBold, UIContentSizeCategoryLarge);
     if (![title.font isEqual:font]) title.font = font;
 
-    // The avatar keeps the leading edge, as in the Library header; the title starts after it.
-    CGFloat leading = face ? CGRectGetMaxX(SGFrameIn(face, header)) + SGRGrid : SGRSideMargin;
+    // Big title on the leading edge and the avatar on the trailing one.
+    CGFloat leading = SGRSideMargin;
+    if (face) {
+        face.transform = CGAffineTransformIdentity;
+        CGFloat dx = header.bounds.size.width - SGRSideMargin - CGRectGetMaxX(SGFrameIn(face, header));
+        face.transform = CGAffineTransformMakeTranslation(MAX(0, dx), 0);
+    }
     CGFloat height = ceil(font.lineHeight);
-    CGRect frame = CGRectMake(leading, round(CGRectGetMidY(stack.frame) - height / 2), MAX(0, header.bounds.size.width - leading - SGRSideMargin), height);
+    CGRect frame = CGRectMake(leading, round(CGRectGetMidY(stack.frame) - height / 2), MAX(0, header.bounds.size.width - leading - SGRSideMargin - 56), height);
     if (!CGRectEqualToRect(title.frame, frame)) title.frame = frame;
 
     sg_title = title;

@@ -35,6 +35,7 @@ static SGModRow *pageRow(NSString *title, NSString *symbol, UIViewController *(^
 static const double kRainbowSpinSeconds = 4;
 
 static UIColor *SGRainbowTextColor(CGFloat width, CGFloat height, double phase) {
+    return [UIColor colorWithRed:0.04 green:0.24 blue:1 alpha:1];   // SP-ORA deep blue
     width = MAX(1, width);
     height = MAX(1, height);
     NSArray<UIColor *> *stops = SGGlowRainbowColors();
@@ -319,6 +320,8 @@ static UIImage *sporaLogo(void) {
 static UIViewController *miscSettingsPage(void) {
     SGModRow *hideSigning = SGHideRow(@"Hide the lock screen alert", @"Hide the notice that this build cannot be opened from the lock screen", SGKeyHideSigningWarning);
     SGModRow *hideDiscord = SGHideRow(@"Hide the Discord banner", @"Hide the row here that advertises the Discord server", SGKeyHideDiscordBanner);
+    hideSigning.defaultOn = YES;
+    hideDiscord.defaultOn = YES;
     SGModSection *banners = SGSection(nil, @[
         SGWithSymbol(hideSigning, @"lock.slash"),
         SGWithSymbol(hideDiscord, @"bubble.left.and.bubble.right"),
@@ -331,7 +334,7 @@ static UIViewController *modSettingsPage(void) {
     SGCheckForUpdate();
     NSMutableArray<SGModSection *> *sections = [NSMutableArray array];
     SGModRow *signing = SGSigningWarningRow();
-    if (signing) signing.visible = ^BOOL { return !SGFlag(SGKeyHideSigningWarning, NO); };
+    if (signing) signing.visible = ^BOOL { return !SGFlag(SGKeyHideSigningWarning, YES); };
     NSMutableArray<SGModRow *> *topRows = [NSMutableArray array];
     SGModRow *update = SGActionRow(@"Taurus update available", @"Tap to view the latest release", ^{
         NSString *url = SGUpdateNewestRelease().url;
@@ -346,7 +349,7 @@ static UIViewController *modSettingsPage(void) {
     SGModRow *discord = SGLinkRow(@"Join the Discord", @"Release pings, help and previews", SGDiscordURL);
     discord.image = SGDiscordIcon();
     discord.color = SGDiscordColor();
-    discord.visible = ^BOOL { return !SGFlag(SGKeyHideDiscordBanner, NO); };
+    discord.visible = ^BOOL { return !SGFlag(SGKeyHideDiscordBanner, YES); };
     [topRows addObject:discord];
     if (signing) [topRows addObject:signing];
     [sections addObject:SGSection(nil, topRows)];

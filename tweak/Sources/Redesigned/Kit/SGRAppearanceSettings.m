@@ -6,6 +6,8 @@
 #import "Redesigned/Home/Home.h"
 #import "Redesigned/Navbar/Navbar.h"
 
+void SGRPickBackground(void);   // SGRAmoled.x
+
 static void chooseAccent(void) {
     if (!SGRAccentColor()) {
         SGRPickAccent();
@@ -52,5 +54,9 @@ NSArray<SGModRow *> *SGRAppearanceRows(void) {
         profile,
         gradient,
         SGWithSymbol(SGStatActionRow(@"Accent colour", nil, ^NSString *{ return SGRAccentLabel(); }, ^{ chooseAccent(); }), @"paintpalette"),
+        SGWithSymbol(SGStatActionRow(@"Background colour", @"Restart the app to apply", ^NSString *{
+            NSInteger rgb = SGInt(@"spotifyglass.redesign.background", -1);
+            return rgb < 0 ? @"Black" : [NSString stringWithFormat:@"#%06lX", (long)rgb];
+        }, ^{ SGRPickBackground(); }), @"paintbrush"),
     ];
 }

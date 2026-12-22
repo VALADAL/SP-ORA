@@ -70,12 +70,12 @@ static UICollectionViewCompositionalLayout *boxed(UICollectionViewCompositionalL
 %hook UICollectionViewCompositionalLayout
 - (instancetype)initWithSectionProvider:(UICollectionViewCompositionalLayoutSectionProvider)provider
                           configuration:(UICollectionViewCompositionalLayoutConfiguration *)configuration {
-    if (!provider || !SGFlag(SGRKeyHomeTopPicks, NO)) return %orig;
+    if (!provider || !SGFlag(SGRKeyHomeTopPicks, YES)) return %orig;
     SGRLayoutBox *box = [SGRLayoutBox new];
     return boxed(%orig(wrapped(provider, box), configuration), box);
 }
 - (instancetype)initWithSectionProvider:(UICollectionViewCompositionalLayoutSectionProvider)provider {
-    if (!provider || !SGFlag(SGRKeyHomeTopPicks, NO)) return %orig;
+    if (!provider || !SGFlag(SGRKeyHomeTopPicks, YES)) return %orig;
     SGRLayoutBox *box = [SGRLayoutBox new];
     return boxed(%orig(wrapped(provider, box)), box);
 }
@@ -118,7 +118,7 @@ static NSArray<NSIndexPath *> *pathsBetween(UICollectionView *list, NSIndexPath 
 }
 
 static NSDictionary<NSIndexPath *, NSValue *> *swappedFrames(UICollectionViewLayout *layout) {
-    if (!SGRHomeGlassStyle() || !SGFlag(SGRKeyHomeTopPicks, NO)) return nil;
+    if (!SGRHomeGlassStyle() || !SGFlag(SGRKeyHomeTopPicks, YES)) return nil;
     UICollectionView *list = layout.collectionView;
     if (!list || !sg_shortcutsPath || !sg_topPath || [sg_shortcutsPath compare:sg_topPath] != NSOrderedAscending) return nil;
     if (sg_pageLayout != layout) return nil;
@@ -167,7 +167,7 @@ static NSDictionary<NSIndexPath *, NSValue *> *swappedFrames(UICollectionViewLay
 
 %hook UICollectionViewCompositionalLayout
 - (NSArray<UICollectionViewLayoutAttributes *> *)layoutAttributesForElementsInRect:(CGRect)rect {
-    if (sg_reordering || !SGFlag(SGRKeyHomeTopPicks, NO) || sg_pageLayout != (UICollectionViewLayout *)self) return %orig;
+    if (sg_reordering || !SGFlag(SGRKeyHomeTopPicks, YES) || sg_pageLayout != (UICollectionViewLayout *)self) return %orig;
     NSDictionary *frames = swappedFrames((UICollectionViewLayout *)self);
     if (!frames) return %orig;
 
@@ -209,7 +209,7 @@ static NSDictionary<NSIndexPath *, NSValue *> *swappedFrames(UICollectionViewLay
 
 - (UICollectionViewLayoutAttributes *)layoutAttributesForItemAtIndexPath:(NSIndexPath *)path {
     UICollectionViewLayoutAttributes *a = %orig;
-    if (sg_reordering || !SGFlag(SGRKeyHomeTopPicks, NO) || sg_pageLayout != (UICollectionViewLayout *)self || !a) return a;
+    if (sg_reordering || !SGFlag(SGRKeyHomeTopPicks, YES) || sg_pageLayout != (UICollectionViewLayout *)self || !a) return a;
     NSValue *moved = swappedFrames((UICollectionViewLayout *)self)[path];
     if (!moved) return a;
     a = [a copy];
@@ -245,7 +245,7 @@ static NSDictionary<NSIndexPath *, NSValue *> *swappedFrames(UICollectionViewLay
         sg_headingPath = nil;
         sg_topIndex = NSIntegerMax;
     }
-    if (!SGFlag(SGRKeyHomeTopPicks, NO)) return result;
+    if (!SGFlag(SGRKeyHomeTopPicks, YES)) return result;
     if (root && ![root isKindOfClass:shelf ?: NSObject.class] && [root isKindOfClass:UICollectionView.class]) {
         UIView *first = ((UICollectionView *)root).visibleCells.firstObject;
         if ([NSStringFromClass(object_getClass(first.subviews.firstObject)) containsString:@"Home_AnchorsAndShortcutsKit"]
@@ -266,7 +266,7 @@ static NSDictionary<NSIndexPath *, NSValue *> *swappedFrames(UICollectionViewLay
         sg_topPath = attributes.indexPath;
         [sg_pageLayout invalidateLayout];
     }
-    BOOL large = SGFlag(SGRKeyHomeTopPicks, NO) && index == sg_topIndex;
+    BOOL large = SGFlag(SGRKeyHomeTopPicks, YES) && index == sg_topIndex;
     BOOL was = objc_getAssociatedObject(layout, &kLargeKey) != nil;
     // The shelf's height as Spotify sizes it, from a measuring before it was large.
     if (!was) objc_setAssociatedObject(layout, &kNaturalKey, @(result.size.height), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -514,7 +514,7 @@ static void paintAura(UICollectionView *list, UIColor *color) {
 
 static void followAlbum(UICollectionView *shelf) {
     if (!isHomeShelf(shelf)) return;
-    if (SGFlag(SGRKeyHomeTopPicks, NO)) pokeCards(shelf);
+    if (SGFlag(SGRKeyHomeTopPicks, YES)) pokeCards(shelf);
     if (!SGRHomeGlassStyle()) return;
     UICollectionView *list = pageListOf(shelf);
     if (!list) return;
@@ -580,7 +580,7 @@ static void followAlbum(UICollectionView *shelf) {
 %end
 
 %ctor {
-    if (!SGRedesignedUI() || (!SGRHomeGlassStyle() && !SGFlag(SGRKeyHomeTopPicks, NO))) return;
+    if (!SGRedesignedUI() || (!SGRHomeGlassStyle() && !SGFlag(SGRKeyHomeTopPicks, YES))) return;
     [NSNotificationCenter.defaultCenter addObserverForName:SGRNowPlayingArtworkDidChangeNotification object:nil
                                                       queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
         if (gradientMode() == kGradientSong) refreshSongAura();

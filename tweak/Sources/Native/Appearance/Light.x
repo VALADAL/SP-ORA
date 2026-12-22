@@ -42,7 +42,11 @@ static UIColor *darkForeground(UIColor *color) {
 - (void)setColors:(NSArray *)colors {
     NSMutableArray *mapped = [[NSMutableArray alloc] initWithCapacity:colors.count];
     for (id entry in colors) {
-        CGColorRef light = copyLightBackground((__bridge CGColorRef)entry);
+        CGColorRef color = (__bridge CGColorRef)entry;
+        CGColorRef light = copyLightBackground(color);
+        // The black fades behind the top and bottom bars are see-through, so they turn white at the same alpha.
+        CGFloat w, a;
+        if (!light && neutralWhite(color, &w, &a) && w <= 0.10) light = CGColorCreateGenericGray(1, a);
         [mapped addObject:light ? (__bridge id)light : entry];
         if (light) CGColorRelease(light);
     }
@@ -70,6 +74,14 @@ static UIColor *darkForeground(UIColor *color) {
 %hook UIView
 - (void)setTintColor:(UIColor *)color {
     %orig(darkForeground(color));
+}
+%end
+
+%hook UIImageView
+// Icons that only inherit a white tint never call the setter.
+- (void)didMoveToWindow {
+    %orig;
+    if (self.image.renderingMode == UIImageRenderingModeAlwaysTemplate) self.tintColor = darkForeground(self.tintColor);
 }
 %end
 

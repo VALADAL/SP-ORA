@@ -112,7 +112,8 @@ static CGFloat progressThickness(void) {
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGFloat horizontalInset = 8;
+    // Stay on the flat part of the pill's bottom edge, clear of its rounded ends.
+    CGFloat horizontalInset = MAX(8, self.layer.cornerRadius);
     CGFloat width = MAX(0, self.bounds.size.width - horizontalInset * 2);
     CGFloat fillY = self.bounds.size.height - 3 - _thickness / 2;
     _track.frame = CGRectMake(horizontalInset, fillY, width, _thickness);
@@ -249,6 +250,13 @@ static void restyleCardContent(UIView *card) {
             roundView(u, radius);
             u.clipsToBounds = YES;
             outer = u;
+        }
+        // Keep the cover inside the pill: shrink it a little and nudge it in.
+        outer.transform = CGAffineTransformIdentity;
+        CGFloat left = CGRectGetMinX([outer convertRect:outer.bounds toView:card]);
+        CGFloat want = 6;
+        if (left < want) {
+            outer.transform = CGAffineTransformMake(0.9, 0, 0, 0.9, want - left - size.width * 0.05, 0);
         }
         sg_cardArtwork = outer;
     });
